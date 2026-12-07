@@ -1,0 +1,92 @@
+[
+  {
+    "name": "calendar_list_events",
+    "title": "List calendar events",
+    "scope": "calendar:read",
+    "effect": "read",
+    "openWorld": false,
+    "annotations": {
+      "title": "List calendar events",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchemaSha256": "0986b96c14e0db2d1a879fdee4e5207507b24ff44d712d2419d668fc4c9cca68"
+  },
+  {
+    "name": "calendar_search_events",
+    "title": "Search calendar events",
+    "scope": "calendar:read",
+    "effect": "read",
+    "openWorld": false,
+    "annotations": {
+      "title": "Search calendar events",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchemaSha256": "24111928f8c125669f307ac5ab375a6bc5d7ac8e0d0bd5f2afafe708563a2be4"
+  },
+  {
+    "name": "calendar_free_busy",
+    "title": "Free and busy time",
+    "scope": "calendar:read",
+    "effect": "read",
+    "openWorld": false,
+    "annotations": {
+      "title": "Free and busy time",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchemaSha256": "da6ea222b904bcfd4d30d0b691d64ce0415ce73e497b5cbc7cee3cd1854e7180"
+  },
+  {
+    "name": "sync_status",
+    "title": "Synchronization status",
+    "scope": "calendar:read",
+    "effect": "read",
+    "openWorld": false,
+    "annotations": {
+      "title": "Synchronization status",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchemaSha256": "32062bdb9024160d3b9816f12ba2f337808ee107449f8bf08d55b0026944f51e"
+  },
+  {
+    "name": "sources_list",
+    "title": "List calendar sources",
+    "scope": "calendar:read",
+    "effect": "read",
+    "openWorld": false,
+    "annotations": {
+      "title": "List calendar sources",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchemaSha256": "32062bdb9024160d3b9816f12ba2f337808ee107449f8bf08d55b0026944f51e"
+  },
+  {
+    "name": "sync_run_now",
+    "title": "Push a source to Google now",
+    "scope": "sync:write",
+    "effect": "write",
+    "openWorld": true,
+    "annotations": {
+      "title": "Push a source to Google now",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    "inputSchemaSha256": "1829315d7d58797eb46afa244916ad9444f71b5334833e53d311c333646f0fd1"
+  }
+]

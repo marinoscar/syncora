@@ -16,6 +16,7 @@ import { verifyTenancyModeAtStartup } from '@marinoscar/platform-api/identity';
 import { STORAGE_OPTIONS, simpleUploadFileSizeLimit, type ResolvedStorageModuleOptions } from '@marinoscar/platform-api/storage';
 
 import { AppModule } from './app.module';
+import { registerMcpTransport } from './mcp/mcp.controller';
 import { isSliceEnabled } from './platform/slices/manifest';
 import { PrismaService } from './prisma/prisma.service';
 
@@ -47,6 +48,8 @@ export async function createApp(): Promise<NestFastifyApplication> {
       limits: { fileSize: simpleUploadFileSizeLimit(maxFileSize, storageOptions.maxSimpleUploadBytes), files: 1 },
     });
   }
+  // The MCP endpoint's transport rules (Origin, methods, Accept), ahead of authentication.
+  registerMcpTransport(app.getHttpAdapter().getInstance(), process.env.APP_URL);
   app.setGlobalPrefix('api');
   registerPlatformDocs(app, APP_OPENAPI);
   return app;

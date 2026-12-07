@@ -12,6 +12,9 @@ import { MCP_PATH } from './mcp.path';
 // The OAuth server's four counters (authorizations, tokens issued, refusals, registrations).
 registerPlatformHostAppMetrics(OAUTH_APP_METRICS);
 
+/** The protected resource id of `/api/mcp`. */
+export const MCP_OAUTH_RESOURCE_ID = 'mcp';
+
 export const MCP_SCOPE_CALENDAR_READ = 'calendar:read';
 export const MCP_SCOPE_SYNC_WRITE = 'sync:write';
 
@@ -33,7 +36,7 @@ registerOAuthScope({
 });
 
 registerOAuthProtectedResource({
-  id: 'mcp',
+  id: MCP_OAUTH_RESOURCE_ID,
   path: MCP_PATH,
   routePrefixes: [MCP_PATH],
   scopes: [MCP_SCOPE_CALENDAR_READ, MCP_SCOPE_SYNC_WRITE],
