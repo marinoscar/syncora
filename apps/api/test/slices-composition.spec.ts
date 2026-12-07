@@ -59,6 +59,13 @@ interface Composition {
   readonly profileImagesToken: unknown;
 }
 
+/**
+ * Slices Syncora's own domain module mounts whatever slices.json says: the
+ * calendar module keeps each user's Google refresh token in the per-user
+ * credential store, so `credentials` is always present.
+ */
+const DOMAIN_REQUIRED: readonly SliceId[] = ['credentials'];
+
 async function compose(enabled: readonly SliceId[]): Promise<Composition> {
   let load!: () => Promise<Composition>;
   jest.isolateModules(() => {
@@ -105,8 +112,8 @@ describe('the core alone (no optional slice)', () => {
   });
   afterAll(() => app?.moduleRef.close());
 
-  it('mounts none of the optional slices', () => {
-    expect(SLICE_IDS.filter((id) => app.has(id))).toEqual([]);
+  it('mounts none of the optional slices (but those the calendar domain requires)', () => {
+    expect(SLICE_IDS.filter((id) => app.has(id) && !DOMAIN_REQUIRED.includes(id))).toEqual([]);
   });
 
   it('seeds none of their permissions', () => {
@@ -129,7 +136,7 @@ describe.each(SLICE_IDS.map((id) => [id]))('the %s slice', (id) => {
   });
 
   it('leaves every slice it does not require out', () => {
-    expect(SLICE_IDS.filter((other) => !enabled.includes(other) && app.has(other))).toEqual([]);
+    expect(SLICE_IDS.filter((other) => !enabled.includes(other) && !DOMAIN_REQUIRED.includes(other) && app.has(other))).toEqual([]);
   });
 
   it('seeds the permissions its routes check, and only for the slices that are on', () => {
