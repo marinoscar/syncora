@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Alert, Box, Button, Chip, Container, IconButton, List, ListItem, ListItemText, Stack, TextField, Typography } from '@mui/material';
+import { Link as RouterLink } from 'react-router-dom';
+import { Alert, Box, Button, Chip, Container, IconButton, List, ListItem, ListItemButton, ListItemText, Stack, TextField, Typography } from '@mui/material';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import { usePlatformHost } from '@marinoscar/platform-web/core';
 import type { SourceDto } from '@syncora/contract';
@@ -52,6 +53,7 @@ export function SourcesPage() {
         {sources.map((source) => (
           <ListItem
             key={source.id}
+            disablePadding
             secondaryAction={
               canWrite && (
                 <IconButton aria-label={`Delete ${source.name}`} onClick={() => void api.delete(`/sources/${source.id}`).then(load)}>
@@ -60,8 +62,10 @@ export function SourcesPage() {
               )
             }
           >
-            <ListItemText primary={source.name} secondary={`${source.eventCount} events`} />
-            {source.stale && <Chip label="Stale" color="warning" size="small" sx={{ mr: 6 }} />}
+            <ListItemButton component={RouterLink} to={`/sources/${source.id}`} sx={{ pr: canWrite ? 6 : 2 }}>
+              <ListItemText primary={source.name} secondary={`${source.eventCount} events`} />
+              {source.stale && <Chip label="Stale" color="warning" size="small" />}
+            </ListItemButton>
           </ListItem>
         ))}
       </List>

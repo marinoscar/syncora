@@ -43,6 +43,19 @@ describe('settings registries', () => {
     expect(id).toBe('calendar:read');
     expect(card?.permission).toBe(id);
   });
+
+  it('gate the Google card with the permission GET /api/google enforces', () => {
+    const controller = read('../../../api/src/calendar/google/google.controller.ts');
+    expect(/@Get\('google'\)\s*\n\s*@Auth\(\{ permissions: \[CALENDAR_READ\] \}\)/.test(controller)).toBe(true);
+    const calendar = USER_SETTINGS_SECTIONS.find((section) => section.label === 'Calendar');
+    // Appended after Calendar sources.
+    expect(calendar?.cards.map((c) => c.path)).toEqual(['/sources', '/google']);
+    expect(cards.find((c) => c.path === '/google')?.permission).toBe('calendar:read');
+  });
+
+  it('gate the Syncora admin card with the permission GET /api/system-settings enforces', () => {
+    expect(cards.find((c) => c.path === '/admin/settings/syncora')?.permission).toBe('system_settings:read');
+  });
 });
 
 // The shell's navigation (the rail, the bottom bar, the user menu) reaches the

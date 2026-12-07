@@ -30,7 +30,8 @@ export const NAVIGATION: ShellNavigation<'home' | 'sources' | 'settings' | 'cons
       pinned: true,
     },
   ],
-  destinationRoutes: { home: ['/'], sources: ['/sources'], settings: ['/settings'], console: ['/admin'] },
+  // `/sources` owns `/sources/:id` (prefix); the Google page is a card of the Settings hub.
+  destinationRoutes: { home: ['/'], sources: ['/sources'], settings: ['/settings', '/google'], console: ['/admin'] },
   settingsSurfaces: [
     { sections: ADMIN_SECTIONS, hubPath: '/admin/settings', hubTitle: 'Administration' },
     { sections: USER_SETTINGS_SECTIONS, hubPath: '/settings', hubTitle: 'Settings' },

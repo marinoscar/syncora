@@ -1,3 +1,4 @@
+import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import EventNoteOutlinedIcon from '@mui/icons-material/EventNoteOutlined';
 import { identityUserSettingsSections } from '@marinoscar/platform-web/identity/ui';
 import type { SettingsSectionDef } from '@marinoscar/platform-web/settings/ui';
@@ -25,6 +26,13 @@ const CORE_USER_SECTIONS: SettingsSectionDef[] = [
         description: 'Your Outlook calendars, their field policies and sync health.',
         Icon: EventNoteOutlinedIcon,
         path: '/sources',
+        permission: 'calendar:read',
+      },
+      {
+        title: 'Google Calendar',
+        description: 'Connect, reconnect or disconnect the Google account Syncora pushes to.',
+        Icon: CalendarMonthOutlinedIcon,
+        path: '/google',
         permission: 'calendar:read',
       },
     ],
