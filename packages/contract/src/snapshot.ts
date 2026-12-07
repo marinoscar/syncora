@@ -14,8 +14,8 @@ import { z } from 'zod';
 /** The current snapshot schema version. A connector sends it as `version`. */
 export const SNAPSHOT_VERSION = 1 as const;
 
-/** The most events one snapshot may carry. */
-export const MAX_SNAPSHOT_EVENTS = 5000;
+/** The most events one snapshot may carry (a snapshot must stay under the 2 MiB request limit). */
+export const MAX_SNAPSHOT_EVENTS = 3000;
 
 /** The longest window a snapshot may cover, in days. */
 export const MAX_WINDOW_DAYS = 400;
