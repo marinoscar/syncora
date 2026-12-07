@@ -30,7 +30,7 @@ The MVP will provide one-way synchronization from Microsoft Outlook Desktop on W
 ### User experience
 
 1. Deploy the Syncora service and open its web application.
-2. Register a lightweight Windows connector with the service.
+2. Download the versioned, portable Windows PowerShell connector ZIP from the web application, extract it, and run its setup script in an authorized standard-user session. Pair the connector with the service using a short-lived enrollment code.
 3. Select an authorized Outlook calendar and configure the permitted fields.
 4. Connect a Google account through OAuth 2.0 and choose a destination calendar.
 5. Preview the information that will be synchronized.
@@ -64,9 +64,10 @@ Outlook availability values should be retained in the normalized model and mappe
 
 ```mermaid
 flowchart TD
-    O[Microsoft Outlook Desktop] --> A[Windows connector]
-    A <--> L[(Local SQLite state)]
-    A -->|Authorized HTTPS API / filtered changes| B[Syncora API]
+    O[Classic Microsoft Outlook Desktop] --> A[Windows PowerShell 5.1 connector]
+    T[Windows Task Scheduler] --> A
+    A <--> L[(Local configuration and run status)]
+    A -->|Authorized HTTPS API / filtered snapshots| B[Syncora API]
     W[Management web application] --> B
     B <--> D[(Syncora data store)]
     B --> S[Calendar synchronization engine]
@@ -77,22 +78,48 @@ flowchart TD
 
 ### Windows connector
 
-A small, read-only source connector will run in the authorized Windows user context. PowerShell with Outlook COM automation and Python with Windows COM bindings are initial implementation candidates for Classic Outlook. The preferred runtime will be selected through a technical spike that validates compatibility, packaging, scheduling, and reliability. New Outlook compatibility is not assumed.
+The initial Windows 11 connector will be implemented using the inbox Windows PowerShell 5.1 runtime and the Classic Outlook COM Object Model. It will be a lightweight, read-only, run-and-exit application operating in the authorized signed-in user's context. New Outlook is not supported by this COM-based implementation. Availability of the required runtime, COM interfaces, scheduling and data-transfer permissions must be validated before deployment.
 
-The connector should:
+#### Native, dependency-free implementation
+
+| Concern | MVP approach |
+| --- | --- |
+| Runtime | Windows PowerShell 5.1 |
+| Outlook access | Native COM automation against Classic Outlook |
+| API transport | Invoke-RestMethod over HTTPS |
+| Serialization | ConvertTo-Json and ConvertFrom-Json |
+| Configuration and run status | Small local JSON files |
+| Credential storage | Windows DPAPI, scoped to the current user |
+| Scheduling | Windows Task Scheduler |
+| Logging | Content-free operational logs |
+| Packaging | Versioned ZIP with inspectable scripts; signed releases where applicable |
+
+The MVP will not require Node.js, Python, a separate .NET runtime, third-party PowerShell modules, a custom executable or DLL, MSI installation, a Windows service, or a local database. The goal is a portable per-user deployment without administrative privileges where permitted, not a mechanism for bypassing application controls.
+
+#### Portable deployment and lifecycle
+
+The management web application should offer a connector download and enrollment workflow. The package should contain a setup script, synchronization entry point, modular Outlook/privacy/API scripts, status and uninstall scripts, configuration template, and documentation. Setup will validate prerequisites, enroll the connector, protect its credential, and register the named scheduled task if authorized. Use a stable per-user application directory and versioned releases; provide manual synchronization, diagnostics, and clean removal.
+
+Schedule two or three runs per day (every eight hours by default), optionally at logon, with bounded execution time, no overlapping runs, and appropriate retry handling. Run in the signed-in user's session without elevated privileges. Do not use SYSTEM, a service, or a non-interactive Office automation session as a substitute for the interactive user context.
+
+#### Non-disruptive execution
+
+Routine synchronization should avoid interrupting the user with a terminal window or requiring input. Evaluate PowerShell's documented window-style and non-interactive options in an authorized scheduled-task feasibility test using synthetic calendar data. The PowerShell console may briefly appear before window-style settings take effect; fully console-free execution is not guaranteed by the native script approach. Validate behavior both in an active session and with the screen locked. Keep the scheduled task identifiable and operational status visible; the task's Hidden setting is not a window-management mechanism. If the native approach cannot satisfy the usability requirement, evaluate an approved, signed GUI-subsystem launcher as a separate future decision. Do not rely on deprecated script-host wrappers, change execution policies, or weaken endpoint controls.
+
+#### Synchronization responsibilities
 
 - Read only explicitly selected calendars through supported interfaces.
-- Apply the field allowlist and privacy transformations locally.
-- Maintain minimal SQLite state with opaque identifiers, fingerprints, and pending changes.
-- Detect additions, modifications, cancellations, and confirmed deletions.
-- Push authenticated batches over HTTPS and retry safely after temporary failures.
-- Use a configurable schedule and support manual runs.
-- Avoid inbound network listeners and unnecessary elevated privileges.
+- Apply the field allowlist and privacy transformations locally, before serialization or transmission.
+- Produce a complete filtered snapshot for a configurable bounded calendar window, with opaque source identifiers and completeness metadata.
+- Submit the snapshot to the authenticated HTTPS API and record the outcome; do not store calendar payloads locally by default.
+- Keep only minimal local configuration, protected credentials and execution status. Delegate event fingerprinting, change detection, destination mappings, deletion reconciliation and durable synchronization state to the server.
+- Retry safely after temporary failures without treating an incomplete or failed scan as a deletion signal.
+- Avoid inbound network listeners, permanent background processes and unnecessary elevated privileges.
 - Exclude event content and secrets from diagnostic logs.
 
 ### Syncora service
 
-The self-hosted backend will provide connector registration, authentication, versioned REST endpoints, normalized event storage, synchronization orchestration, and audit metadata. It will maintain source-to-destination event mappings and separate provider adapters from core domain logic.
+The self-hosted backend will provide connector registration, authentication, versioned REST endpoints, normalized event storage, synchronization orchestration, and audit metadata. It will reconcile complete, bounded snapshots against durable server-side state, calculate event fingerprints, detect additions, updates and confirmed deletions, maintain source-to-destination event mappings, and separate provider adapters from core domain logic.
 
 The web application will manage connector status, Google OAuth authorization, destination selection, field-level privacy policies, schedules, retention, manual runs, and synchronization diagnostics.
 
@@ -103,7 +130,7 @@ The destination adapter will create, update, and delete only Syncora-managed eve
 ## 6. Synchronization semantics
 
 - Start with a configurable rolling calendar window rather than unlimited historical replication.
-- Use stable opaque identifiers, including recurrence-instance identity where necessary, plus content fingerprints for change detection.
+- Use stable opaque identifiers, including recurrence-instance identity where necessary, plus server-side content fingerprints for change detection. Include the source scope, scan window and completeness status in the snapshot contract.
 - Support recurring meetings, recurrence exceptions, cancellations, all-day events, time zones, and daylight-saving transitions.
 - Use idempotent upserts and durable acknowledgments so retries do not create duplicates.
 - Confirm deletions only after a successful authoritative scan of the relevant scope; incomplete reads, unavailable clients, and events leaving the configured window must not be mistaken for deletions.
@@ -144,8 +171,8 @@ The calendar MVP does not require an MCP server.
 
 | Phase | Outcome |
 | --- | --- |
-| 0 — Feasibility | Validate Outlook access, runtime choice, event identity, and Google Calendar mappings with authorized test data. |
-| 1 — Calendar MVP | Windows connector, SQLite change tracking, secure REST ingestion, web configuration, Google OAuth, one-way synchronization, and privacy controls. |
+| 0 — Feasibility | Validate Windows PowerShell 5.1, Classic Outlook COM access, portable deployment, scheduled execution and console behavior, event identity, and Google Calendar mappings with authorized test data. |
+| 1 — Calendar MVP | Portable PowerShell Windows connector, protected local configuration, secure REST snapshot ingestion, server-side change tracking, web configuration, Google OAuth, one-way synchronization, and privacy controls. |
 | 2 — Hardening | Recurrence and reconciliation coverage, reliable retries, deployment documentation, auditability, and operational visibility. |
 | 3 — MCP | Optional authenticated, read-only calendar tools and granular access controls. |
 | 4 — Expansion | Additional providers and personal data domains based on demonstrated needs. |
@@ -158,6 +185,7 @@ The calendar MVP does not require an MCP server.
 - Interrupted runs recover safely and show accurate freshness information.
 - Users can configure, preview, pause, and revoke synchronization through the management interface.
 - A self-hosted deployment can be configured without exposing secrets in source control.
+- The Windows connector can be deployed from a ZIP with no additional runtime or third-party dependencies on a compatible, authorized Windows 11 installation, and scheduled runs have validated, documented window behavior.
 - Tests cover field filtering, private events, time zones, recurrence, deletion safety, and retry behavior.
 
 ## 12. Non-goals for the MVP
@@ -171,7 +199,7 @@ The calendar MVP does not require an MCP server.
 
 ## 13. Open technical decisions
 
-The implementation language for the connector, server framework, database engine, deployment topology, default synchronization window, and exact availability mapping remain subject to feasibility testing and architecture decisions. SQLite is the proposed local state store; other technology selections are intentionally not locked in by this vision.
+Windows PowerShell 5.1 is the selected initial connector runtime. Portable ZIP distribution, minimal local JSON state, DPAPI-protected credentials and server-side snapshot reconciliation are the MVP direction. The server framework, server database engine, deployment topology, default synchronization window, exact availability mapping and any future console-free launcher remain subject to feasibility testing and architecture decisions. SQLite is not required on the Windows connector for the MVP.
 
 ---
 
