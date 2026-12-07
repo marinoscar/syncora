@@ -1,5 +1,5 @@
 import { APP_NAME } from '@app/shared';
-import { Box, CircularProgress, Typography } from '@mui/material';
+import { Box, CircularProgress } from '@mui/material';
 import { Fragment, Suspense, type ComponentType } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { DoctorPage } from '@marinoscar/platform-web/doctor/ui';
@@ -11,7 +11,6 @@ import {
   OAuthServerStatusProvider,
   RequireAuth,
   RequirePermission,
-  useAuth,
   useOAuthServerFeature,
   useOrgsFeature,
   usePermissions,
@@ -42,7 +41,11 @@ import { api, platformApi } from './api';
 import { ADMIN_SECTIONS } from './config/adminSections';
 import { NAVIGATION } from './config/navigation';
 import { USER_SETTINGS_SECTIONS } from './config/userSettingsSections';
+import { DashboardPage } from './pages/DashboardPage';
+import { GooglePage } from './pages/GooglePage';
+import { SourceDetailPage } from './pages/SourceDetailPage';
 import { SourcesPage } from './pages/SourcesPage';
+import { SyncoraSettingsPage } from './pages/SyncoraSettingsPage';
 import { AppPlatformHost } from './platformHost';
 import {
   beforeLogout,
@@ -155,20 +158,6 @@ function guarded(route: SliceRoute): ReactElement {
   );
 }
 
-function Home() {
-  const { user } = useAuth();
-  return (
-    <Box>
-      <Typography variant="h4" component="h1">
-        Welcome{user?.displayName ? `, ${user.displayName}` : ''}
-      </Typography>
-      <Typography color="text.secondary" sx={{ mt: 1 }}>
-        Add your Outlook calendar as a source, then connect Google Calendar.
-      </Typography>
-    </Box>
-  );
-}
-
 /** The routes. Every settings page is reachable from a registry card (config/). */
 export function AppRoutes() {
   return (
@@ -189,8 +178,10 @@ export function AppRoutes() {
         {/* OAuth consent: signed in, full screen, outside the shell, like /activate. */}
         <Route path="oauth/consent" element={<OAuthConsentPage />} />
         <Route element={shell}>
-          <Route index element={<Home />} />
+          <Route index element={<DashboardPage />} />
           <Route path="sources" element={<Gate permission="calendar:read"><SourcesPage /></Gate>} />
+          <Route path="sources/:id" element={<Gate permission="calendar:read"><SourceDetailPage /></Gate>} />
+          <Route path="google" element={<Gate permission="calendar:read"><GooglePage /></Gate>} />
           <Route path="settings" element={<Hub sections={USER_SETTINGS_SECTIONS} hubKey="user-settings-hub" title="Settings" subtitle="Manage your account preferences." />} />
           <Route path="settings/tokens" element={<UserTokensPage />} />
           <Route path="settings/connected-apps" element={<ConnectedAppsPage />} />
@@ -211,6 +202,7 @@ export function AppRoutes() {
           <Route path="admin/settings/jobs" element={<Gate permission="jobs:read"><JobsPage /></Gate>} />
           <Route path="admin/settings/jobs/insights" element={<Gate permission="jobs:read"><JobInsightsPage /></Gate>} />
           <Route path="admin/settings/doctor" element={<Gate permission="system_settings:read"><DoctorPage /></Gate>} />
+          <Route path="admin/settings/syncora" element={<Gate permission="system_settings:read"><SyncoraSettingsPage /></Gate>} />
           <Route path="settings/danger-zone" element={<UserDangerZonePage />} />
           <Route path="admin/settings/factory-reset" element={<Gate permission={factoryResetSettingsPage.card.permission!}><FactoryResetPage /></Gate>} />
           {/* The enabled optional slices' pages (packages/shared/slices.json; src/slices/). */}
