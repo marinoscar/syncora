@@ -124,11 +124,15 @@ model User {
   // composed from package:webhooks.prisma
   webhookEndpoints WebhookEndpoint[] @relation("WebhookEndpointOwner")
 
+  // composed from app:calendar.prisma
+  calendarSources   CalendarSource[]
+  calendarSnapshots CalendarSnapshot[]
+  calendarEvents    CalendarEvent[]
+  calendarPushes    CalendarPush[]
+  googleConnection  GoogleConnection?
+
   // composed from app:documents.prisma
   documents Document[]
-
-  // composed from app:notes.prisma
-  notes Note[]
 
   @@map("users")
 }

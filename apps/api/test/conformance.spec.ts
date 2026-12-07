@@ -47,12 +47,12 @@ const MANIFESTS = [join(API_ROOT, 'package.json'), join(API_ROOT, '..', 'web', '
 /** The suites of the optional slices that are on. */
 function sliceSuites() {
   return {
-    ...(isSliceEnabled('credentials') ? { credentials: { appOwners: ['notes'] } } : {}),
+    ...(isSliceEnabled('credentials') ? { credentials: { appOwners: ['calendar'] } } : {}),
     ...(isSliceEnabled('storage')
       ? { storage: { requiredPrefixIds: isSliceEnabled('db-backup') ? ['database-backups'] : [] } }
       : {}),
     ...(isSliceEnabled('email')
-      ? { email: { samples: { 'org-invitation': { recipientEmail: 'guest@example.test', orgName: 'Org Kappa', roleName: 'viewer' }, 'notes-archived': { count: 2 } } } }
+      ? { email: { samples: { 'org-invitation': { recipientEmail: 'guest@example.test', orgName: 'Org Kappa', roleName: 'viewer' }, 'google-revoked': { reconnectUrl: 'https://syncora.example.test/google' } } } }
       : {}),
     ...(isSliceEnabled('notifications') ? { notifications: { afterCommitAllowlist: [] } } : {}),
     ...(isSliceEnabled('sharing')
@@ -93,7 +93,7 @@ function sliceSuites() {
       ? { exports: { datamodel: Prisma.dmmf.datamodel, permissions: permissionRegistry.list() } }
       : {}),
     ...(isSliceEnabled('onboarding')
-      ? { onboarding: { permissions: permissionRegistry.list(), factSamples: { 'notes.noteCount': 0 }, minSteps: 3 } }
+      ? { onboarding: { permissions: permissionRegistry.list(), factSamples: { 'calendar.sourceCount': 0, 'calendar.googleConnected': false }, minSteps: 3 } }
       : {}),
     ...(isSliceEnabled('android-app')
       ? { androidApp: { rawSqlIndexNames: RAW_SQL_INDEXES.map((index) => index.name) } }
@@ -119,7 +119,7 @@ runPlatformConformance({
       // The raw SQL of every slice's code that is in the tree, enabled or not
       // (the scan reads every file under src/), each argued (`ApiSlice.rawSql`).
       rawSqlAllowlist: Object.values(ALL_SLICES).flatMap((slice) => slice.rawSql ?? []),
-      registerIn: 'src/notes/notes.ownership.ts (or your module\'s own *.ownership.ts)',
+      registerIn: 'src/calendar/calendar.ownership.ts (or your module\'s own *.ownership.ts)',
     },
     // Every route reachable from AppModule declares @Auth() or @Public(), and
     // every permission it names is one the seed writes.

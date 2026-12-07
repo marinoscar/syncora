@@ -33,12 +33,15 @@ describe('settings registries', () => {
     expect(dangerZoneLastViolations(USER_SETTINGS_SECTIONS, '/settings/danger-zone')).toEqual([]);
   });
 
-  it('gate the notes card with the permission GET /api/notes enforces', () => {
-    const controller = read('../../../api/src/notes/notes.controller.ts');
-    const listRoute = /@Get\(\)\s*\n\s*@Auth\(\{ permissions: \['([^']+)'\] \}\)/.exec(controller);
-    const card = cards.find((c) => c.path === '/notes');
-    expect(listRoute?.[1]).toBe('notes:read');
-    expect(card?.permission).toBe(listRoute?.[1]);
+  it('gate the sources card with the permission GET /api/sources enforces', () => {
+    const controller = read('../../../api/src/calendar/sources.controller.ts');
+    const permissions = read('../../../api/src/calendar/calendar.permissions.ts');
+    const listRoute = /@Get\(\)\s*\n\s*@Auth\(\{ permissions: \[([A-Z_]+)\] \}\)/.exec(controller);
+    const constant = new RegExp(`${listRoute?.[1]} = CALENDAR_PERMISSIONS\\.(\\w+)\\.id`).exec(permissions)?.[1];
+    const id = new RegExp(`${constant}: \\{\\s*id: '([^']+)'`).exec(permissions)?.[1];
+    const card = cards.find((c) => c.path === '/sources');
+    expect(id).toBe('calendar:read');
+    expect(card?.permission).toBe(id);
   });
 });
 
@@ -49,9 +52,9 @@ describe('shell navigation', () => {
     expect(routedPaths.has(path.replace(/^\//, ''))).toBe(true);
   });
 
-  it('gate the Notes destination with its card\'s permission', () => {
-    const destination = NAVIGATION.destinations.find((d) => d.key === 'notes');
-    expect(destination?.permission).toBe(cards.find((c) => c.path === '/notes')?.permission);
+  it('gate the Sources destination with its card\'s permission', () => {
+    const destination = NAVIGATION.destinations.find((d) => d.key === 'sources');
+    expect(destination?.permission).toBe(cards.find((c) => c.path === '/sources')?.permission);
   });
 
   it('fit the bottom bar (four destinations at most)', () => {

@@ -12,7 +12,7 @@ import {
 } from '@marinoscar/platform-api/manifest';
 
 import { DOCUMENT_MODEL_OWNERSHIP, DOCUMENT_USER_OWNED_MODELS } from '../documents/documents.ownership';
-import { APP_MODEL_OWNERSHIP, APP_USER_OWNED_MODELS } from '../notes/notes.ownership';
+import { APP_MODEL_OWNERSHIP, APP_USER_OWNED_MODELS } from '../calendar/calendar.ownership';
 import { PERMISSION_OPTIONS } from './permissions';
 
 registerPlatformPermissions(PERMISSION_OPTIONS);

@@ -5,17 +5,5 @@
 // bootstrap; the stores refuse a write to an unregistered purpose.
 import type { CredentialPurposeDef } from '@marinoscar/platform-api/credentials';
 
-/**
- * The minimal example: a secret the sample feature could keep for a webhook it
- * calls. Read it with `CredentialsService.getSecret('notes_webhook', 'default')`
- * from a module that imports `CredentialsModule`. Delete it with the sample.
- */
-export const NOTES_WEBHOOK_CREDENTIAL_PURPOSE: CredentialPurposeDef = {
-  purpose: 'notes_webhook',
-  owner: 'notes',
-  label: 'Notes webhook signing secret',
-  tiers: ['system'],
-};
-
-/** Every purpose this app adds. Append here. */
-export const APP_CREDENTIAL_PURPOSES: readonly CredentialPurposeDef[] = [NOTES_WEBHOOK_CREDENTIAL_PURPOSE];
+/** Every system or organization purpose this app adds. Append here. (Per-user purposes: `src/calendar/google/google.credentials.ts`.) */
+export const APP_CREDENTIAL_PURPOSES: readonly CredentialPurposeDef[] = [];

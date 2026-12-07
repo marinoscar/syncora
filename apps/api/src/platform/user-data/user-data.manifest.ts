@@ -29,17 +29,22 @@ import type { Prisma } from '@prisma/client';
 
 /** The app's categories: the Danger Zone rows, and what a scope selects. */
 export const APP_USER_DATA_CATEGORIES: readonly UserDataCategoryDef[] = [
-  { id: 'notes', label: 'Notes', description: 'Every note you wrote.', content: true },
+  { id: 'calendar', label: 'Calendar data', description: 'Your calendar sources, synchronized events, snapshot and push history.', content: true },
+  { id: 'google', label: 'Google connection', description: 'Your Google Calendar connection (the token is removed with it).', content: false },
   { id: 'documents', label: 'Documents', description: 'Every document you wrote.', content: true },
 ];
 
 /** One keep-or-delete decision per user-owned model. */
 export const APP_USER_DATA_MODELS: readonly UserDataModelHint<Prisma.ModelName>[] = [
-  { model: 'Note', category: 'notes' },
+  { model: 'CalendarSource', category: 'calendar' },
+  { model: 'CalendarSnapshot', category: 'calendar' },
+  { model: 'CalendarEvent', category: 'calendar' },
+  { model: 'CalendarPush', category: 'calendar' },
+  { model: 'GoogleConnection', category: 'google' },
   { model: 'Document', category: 'documents' },
 ];
 
-/** Narrow scopes, such as "delete my notes" (none by default: the built-in scopes cover every category). */
+/** Narrow scopes, such as "delete my calendar data" (none by default: the built-in scopes cover every category). */
 export const APP_USER_DATA_SCOPES: readonly UserDataScopeDef[] = [];
 
 /** Extra factory reset steps, for data the model registry cannot describe. */

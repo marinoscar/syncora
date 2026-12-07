@@ -1,0 +1,30 @@
+{
+  "name": "@syncora/contract",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Syncora's wire contract: the strict calendar snapshot schema, field policies and the pure reconciliation planner, shared by the API, the web app and the CLI.",
+  "type": "commonjs",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest",
+    "test:run": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.32",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.8"
+  }
+}

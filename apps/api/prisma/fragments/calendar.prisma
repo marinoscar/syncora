@@ -1,0 +1,154 @@
+// Syncora's calendar model (VISION §4-§6). Every table carries `user_id`
+// so `PrismaService.forUser()` confines every query to its owner; each is
+// registered in the user-owned data registry (src/calendar/calendar.ownership.ts)
+// with a purge policy matching its `onDelete`. Event content (subject,
+// location) is stored only after the source's field policy allowed it.
+
+/// One connector-fed calendar (today: an Outlook Desktop calendar) and its field policy.
+model CalendarSource {
+  id                      String    @id @default(uuid()) @db.Uuid
+  userId                  String    @map("user_id") @db.Uuid
+  name                    String    @db.VarChar(100)
+  kind                    String    @default("outlook_desktop") @db.VarChar(32)
+  status                  String    @default("active") @db.VarChar(16)
+  subjectMode             String    @default("generic") @map("subject_mode") @db.VarChar(16)
+  genericTitle            String    @default("Busy") @map("generic_title") @db.VarChar(100)
+  locationMode            String    @default("omit") @map("location_mode") @db.VarChar(16)
+  privateMode             String    @default("availability_only") @map("private_mode") @db.VarChar(24)
+  pastDays                Int       @default(7) @map("past_days")
+  futureDays              Int       @default(60) @map("future_days")
+  pushIntervalMinutes     Int       @default(480) @map("push_interval_minutes")
+  staleAfterHours         Int       @default(24) @map("stale_after_hours")
+  destinationCalendarId   String?   @map("destination_calendar_id") @db.VarChar(255)
+  destinationCalendarName String?   @map("destination_calendar_name") @db.VarChar(255)
+  lastSnapshotAt          DateTime? @map("last_snapshot_at") @db.Timestamptz
+  lastCompleteSnapshotAt  DateTime? @map("last_complete_snapshot_at") @db.Timestamptz
+  lastPushAt              DateTime? @map("last_push_at") @db.Timestamptz
+  lastPushStatus          String?   @map("last_push_status") @db.VarChar(16)
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt               DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  snapshots CalendarSnapshot[]
+  events    CalendarEvent[]
+  pushes    CalendarPush[]
+
+  @@index([userId, createdAt])
+  @@map("calendar_sources")
+}
+
+/// One snapshot a connector submitted: counts and outcome only, never event content.
+model CalendarSnapshot {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  sourceId       String   @map("source_id") @db.Uuid
+  status         String   @db.VarChar(16)
+  complete       Boolean
+  windowStart    DateTime @map("window_start") @db.Timestamptz
+  windowEnd      DateTime @map("window_end") @db.Timestamptz
+  received       Int      @default(0)
+  added          Int      @default(0)
+  updated        Int      @default(0)
+  deleted        Int      @default(0)
+  unchanged      Int      @default(0)
+  idempotencyKey String?  @map("idempotency_key") @db.VarChar(128)
+  clientName     String?  @map("client_name") @db.VarChar(64)
+  clientVersion  String?  @map("client_version") @db.VarChar(32)
+  errorCode      String?  @map("error_code") @db.VarChar(64)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source CalendarSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, idempotencyKey])
+  @@index([sourceId, createdAt])
+  @@index([userId, createdAt])
+  @@map("calendar_snapshots")
+}
+
+/// One event of a source, as filtered by its policy, plus its Google mapping.
+model CalendarEvent {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  sourceId      String    @map("source_id") @db.Uuid
+  externalId    String    @map("external_id") @db.VarChar(256)
+  start         String    @db.VarChar(40)
+  end           String    @db.VarChar(40)
+  startAt       DateTime  @map("start_at") @db.Timestamptz
+  endAt         DateTime  @map("end_at") @db.Timestamptz
+  allDay        Boolean   @default(false) @map("all_day")
+  timeZone      String?   @map("time_zone") @db.VarChar(64)
+  subject       String?   @db.VarChar(250)
+  location      String?   @db.VarChar(200)
+  availability  String    @db.VarChar(24)
+  isPrivate     Boolean   @default(false) @map("is_private")
+  isRecurring   Boolean   @default(false) @map("is_recurring")
+  fingerprint   String    @db.VarChar(64)
+  firstSeenAt   DateTime  @default(now()) @map("first_seen_at") @db.Timestamptz
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz
+  // The destination mapping (one destination per source in v1).
+  pushState         String    @default("pending") @map("push_state") @db.VarChar(16)
+  googleCalendarId  String?   @map("google_calendar_id") @db.VarChar(255)
+  googleEventId     String?   @map("google_event_id") @db.VarChar(1024)
+  pushedFingerprint String?   @map("pushed_fingerprint") @db.VarChar(64)
+  pushErrorCode     String?   @map("push_error_code") @db.VarChar(64)
+  pushedAt          DateTime? @map("pushed_at") @db.Timestamptz
+
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source CalendarSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, externalId])
+  @@index([userId, startAt])
+  @@index([sourceId, pushState])
+  @@map("calendar_events")
+}
+
+/// One push of a source's events to Google: counts and outcome only.
+model CalendarPush {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  sourceId   String    @map("source_id") @db.Uuid
+  trigger    String    @db.VarChar(16)
+  status     String    @db.VarChar(16)
+  created    Int       @default(0)
+  updated    Int       @default(0)
+  deleted    Int       @default(0)
+  failed     Int       @default(0)
+  errorCode  String?   @map("error_code") @db.VarChar(64)
+  jobId      String?   @map("job_id") @db.VarChar(64)
+  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz
+
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source CalendarSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([sourceId, startedAt])
+  @@index([userId, startedAt])
+  @@map("calendar_pushes")
+}
+
+/// A user's Google Calendar connection: metadata only. The refresh token lives
+/// in the encrypted per-user credential store (purpose `google_calendar`).
+model GoogleConnection {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @unique @map("user_id") @db.Uuid
+  status       String    @default("connected") @db.VarChar(16)
+  accountEmail String?   @map("account_email") @db.VarChar(320)
+  scopes       String[]  @default([])
+  connectedAt  DateTime  @default(now()) @map("connected_at") @db.Timestamptz
+  lastErrorCode String?  @map("last_error_code") @db.VarChar(64)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("google_connections")
+}
+
+extend model User {
+  calendarSources   CalendarSource[]
+  calendarSnapshots CalendarSnapshot[]
+  calendarEvents    CalendarEvent[]
+  calendarPushes    CalendarPush[]
+  googleConnection  GoogleConnection?
+}

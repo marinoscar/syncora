@@ -1,4 +1,4 @@
-import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
+import EventNoteOutlinedIcon from '@mui/icons-material/EventNoteOutlined';
 import { identityUserSettingsSections } from '@marinoscar/platform-web/identity/ui';
 import type { SettingsSectionDef } from '@marinoscar/platform-web/settings/ui';
 import { DANGER_ZONE_GROUP_LABEL } from '@marinoscar/platform-web/user-data/headless';
@@ -18,14 +18,14 @@ const CORE_USER_SECTIONS: SettingsSectionDef[] = [
   // `Connected apps` (the OAuth server's grants) shows only while the server is on (`feature: 'oauthServer'`).
   { label: 'Security', cards: [...identityUserSettingsSections.security, ...identityUserSettingsSections.connectedApps] },
   {
-    label: 'Notes',
+    label: 'Calendar',
     cards: [
       {
-        title: 'My notes',
-        description: 'Write, archive and delete your own notes.',
-        Icon: StickyNote2OutlinedIcon,
-        path: '/notes',
-        permission: 'notes:read',
+        title: 'Calendar sources',
+        description: 'Your Outlook calendars, their field policies and sync health.',
+        Icon: EventNoteOutlinedIcon,
+        path: '/sources',
+        permission: 'calendar:read',
       },
     ],
   },
@@ -34,9 +34,9 @@ const CORE_USER_SECTIONS: SettingsSectionDef[] = [
 ];
 
 /**
- * The per-user settings hub (`/settings`). The sample card is the app's own:
- * `notes:read` is the permission `GET /api/notes` enforces
- * (apps/api/src/notes/notes.controller.ts). APPEND new cards; an optional
+ * The per-user settings hub (`/settings`). The Calendar cards are the app's own:
+ * `calendar:read` is the permission `GET /api/sources` enforces
+ * (apps/api/src/calendar/sources.controller.ts). APPEND new cards; an optional
  * slice's card is declared in `src/slices/<id>.tsx`.
  */
 export const USER_SETTINGS_SECTIONS: SettingsSectionDef[] = composeSections(CORE_USER_SECTIONS, sliceUserCards);
