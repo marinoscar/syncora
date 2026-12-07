@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import type { GoogleConnectionDto, StatusDto } from '@syncora/contract';
+import type { GoogleConnectionDto, PushRunDto, StatusDto } from '@syncora/contract';
 
 import { PrismaService } from '../prisma/prisma.service';
+import { toPushDto } from './calendar.mappers';
 import { SourcesService } from './sources.service';
 
 /** Whether the deployment has a Google OAuth client to connect Calendar with. */
@@ -28,6 +29,11 @@ export class StatusService {
       lastErrorCode: row?.lastErrorCode ?? null,
       configured: googleConfigured(),
     };
+  }
+
+  async pushes(userId: string, sourceId: string, limit = 50): Promise<PushRunDto[]> {
+    const runs = await this.prisma.forUser({ userId }).calendarPush.findMany({ where: { sourceId }, orderBy: { startedAt: 'desc' }, take: limit });
+    return runs.map(toPushDto);
   }
 
   async status(userId: string): Promise<StatusDto> {

@@ -44,6 +44,8 @@ jobs:
       GOOGLE_CALLBACK_URL: http://127.0.0.1:3000/api/auth/google/callback
       INITIAL_ADMIN_EMAIL: admin@example.test
       OTEL_ENABLED: 'false'
+      # A throwaway test key for the encrypted credential store (Google refresh tokens).
+      SECRETS_ENCRYPTION_KEY: 'Y2ktb25seS10ZXN0LWtleS1ub3QtYS1yZWFsLXNlY3I='
     steps:
       - uses: actions/checkout@v6
 

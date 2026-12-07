@@ -30,7 +30,7 @@ const IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{8,128}$/;
  * Snapshot ingest (VISION §5, "Syncora service"): validates a connector's
  * snapshot strictly, re-applies the source's field policy, reconciles it
  * against the stored events in one transaction and, after the commit,
- * enqueues a push when the source has a destination. Never logs content.
+ * enqueues a push when the owner has connected Google. Never logs content.
  */
 @Injectable()
 export class SnapshotsService {
@@ -146,7 +146,8 @@ export class SnapshotsService {
 
     const changed = run.added + run.updated + run.deleted > 0;
     let pushJobId: string | null = null;
-    if (source.status === 'active' && source.destinationCalendarId && changed) {
+    const connected = (await this.prisma.googleConnection.count({ where: { userId, status: 'connected' } })) > 0;
+    if (source.status === 'active' && connected && changed) {
       pushJobId = await this.queue.enqueuePush({ userId, sourceId, trigger: 'snapshot' });
     }
     this.logger.log(

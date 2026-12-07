@@ -14,6 +14,8 @@
 // core's `maintenance` namespace is registered by `PlatformHostCoreModule.forRoot()`,
 // first in PLATFORM_MODULES, so before `SettingsModule.forRoot()` too.)
 import '../calendar/syncora.settings';
+// The per-user credential purpose holding the Google refresh token.
+import '../calendar/google/google.credentials';
 import './storage.settings';
 // Everything the enabled slices add to the registries (settings namespaces,
 // credential purposes, storage prefixes, notifications, onboarding steps...).

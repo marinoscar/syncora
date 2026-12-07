@@ -25,6 +25,8 @@ model CalendarSource {
   lastCompleteSnapshotAt  DateTime? @map("last_complete_snapshot_at") @db.Timestamptz
   lastPushAt              DateTime? @map("last_push_at") @db.Timestamptz
   lastPushStatus          String?   @map("last_push_status") @db.VarChar(16)
+  /// A push holds this lease while it runs, so two pushes of one source never overlap.
+  pushLockedUntil         DateTime? @map("push_locked_until") @db.Timestamptz
   createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt               DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
