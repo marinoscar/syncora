@@ -42,7 +42,7 @@ import { api, platformApi } from './api';
 import { ADMIN_SECTIONS } from './config/adminSections';
 import { NAVIGATION } from './config/navigation';
 import { USER_SETTINGS_SECTIONS } from './config/userSettingsSections';
-import { NotesPage } from './pages/NotesPage';
+import { SourcesPage } from './pages/SourcesPage';
 import { AppPlatformHost } from './platformHost';
 import {
   beforeLogout,
@@ -163,7 +163,7 @@ function Home() {
         Welcome{user?.displayName ? `, ${user.displayName}` : ''}
       </Typography>
       <Typography color="text.secondary" sx={{ mt: 1 }}>
-        Start with your notes, or open Settings.
+        Add your Outlook calendar as a source, then connect Google Calendar.
       </Typography>
     </Box>
   );
@@ -190,7 +190,7 @@ export function AppRoutes() {
         <Route path="oauth/consent" element={<OAuthConsentPage />} />
         <Route element={shell}>
           <Route index element={<Home />} />
-          <Route path="notes" element={<Gate permission="notes:read"><NotesPage /></Gate>} />
+          <Route path="sources" element={<Gate permission="calendar:read"><SourcesPage /></Gate>} />
           <Route path="settings" element={<Hub sections={USER_SETTINGS_SECTIONS} hubKey="user-settings-hub" title="Settings" subtitle="Manage your account preferences." />} />
           <Route path="settings/tokens" element={<UserTokensPage />} />
           <Route path="settings/connected-apps" element={<ConnectedAppsPage />} />

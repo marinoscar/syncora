@@ -12,7 +12,11 @@ COPY apps/api/package.json ./apps/api/
 COPY apps/web/package.json ./apps/web/
 COPY apps/cli/package.json ./apps/cli/
 COPY packages/shared ./packages/shared/
-RUN npm ci --workspace=api --include-workspace-root
+COPY packages/contract/package.json ./packages/contract/
+RUN npm ci --workspace=api --workspace=@syncora/contract --include-workspace-root
+COPY tsconfig.base.json ./
+COPY packages/contract ./packages/contract/
+RUN npm run build -w @syncora/contract
 COPY apps/api/prisma ./apps/api/prisma/
 COPY apps/api/prisma.config.ts ./apps/api/
 RUN cd apps/api && DATABASE_URL="postgresql://build:build@localhost:5432/build" npx prisma generate

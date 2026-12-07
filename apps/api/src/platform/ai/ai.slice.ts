@@ -6,7 +6,6 @@
 //
 // Server-side only: never import a provider SDK, never call AI from the
 // browser, and an `ai.*` job is never node-eligible (CLAUDE.md, the AI rules).
-import { Module } from '@nestjs/common';
 
 import type { SystemSettingsNamespace, UserSettingsNamespace } from '@marinoscar/platform-api/settings';
 
@@ -25,17 +24,8 @@ export const aiSlice: ApiSlice = {
       storagePrefixes: ai.AI_STORAGE_KEY_PREFIXES,
     };
   },
-  register: () => {
-    const { registerAiFeature } = require('@marinoscar/platform-api/ai') as typeof import('@marinoscar/platform-api/ai');
-    const { NOTES_SUMMARY_FEATURE } = require('./notes-summary.feature') as typeof import('./notes-summary.feature');
-    registerAiFeature(NOTES_SUMMARY_FEATURE);
-  },
   modules: () => {
     const { AiModule } = require('./ai.config') as typeof import('./ai.config');
-    const { NotesSummaryService } = require('./notes-summary.feature') as typeof import('./notes-summary.feature');
-    /** Where the example feature's service is provided; delete with the example. */
-    @Module({ imports: [AiModule], providers: [NotesSummaryService], exports: [NotesSummaryService] })
-    class NotesSummaryModule {}
-    return [AiModule, NotesSummaryModule];
+    return [AiModule];
   },
 };

@@ -1,6 +1,6 @@
 import type { EmailTemplate, EmailTemplateEntry } from '@marinoscar/platform-api/email';
 
-import { notesArchivedEmail, type NotesArchivedEmailData } from './notes-archived.email';
+import { googleRevokedEmail, type GoogleRevokedEmailData } from './google-revoked.email';
 import { orgInvitationEmail, type OrgInvitationEmailData } from './org-invitation.email';
 
 // =============================================================================
@@ -18,15 +18,15 @@ import { orgInvitationEmail, type OrgInvitationEmailData } from './org-invitatio
 declare module '@marinoscar/platform-api/email' {
   interface EmailTemplateDataMap {
     'org-invitation': OrgInvitationEmailData;
-    'notes-archived': NotesArchivedEmailData;
+    'google-revoked': GoogleRevokedEmailData;
   }
 }
 
 /** The templates the email slice registers, after the platform's nine. */
 export const EMAIL_SLICE_TEMPLATES: readonly EmailTemplateEntry[] = [
   { name: 'org-invitation', render: orgInvitationEmail as EmailTemplate<never>, registrant: 'identity' },
-  { name: 'notes-archived', render: notesArchivedEmail as EmailTemplate<never>, registrant: 'notes' },
+  { name: 'google-revoked', render: googleRevokedEmail as EmailTemplate<never>, registrant: 'calendar' },
 ];
 
-export { notesArchivedEmail, orgInvitationEmail };
-export type { NotesArchivedEmailData, OrgInvitationEmailData };
+export { googleRevokedEmail, orgInvitationEmail };
+export type { GoogleRevokedEmailData, OrgInvitationEmailData };

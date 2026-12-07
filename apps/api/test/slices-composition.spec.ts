@@ -112,7 +112,7 @@ describe('the core alone (no optional slice)', () => {
   it('seeds none of their permissions', () => {
     expect(app.permissionIds()).not.toContain('storage_config:read');
     expect(app.permissionIds()).not.toContain('groups:read');
-    expect(app.permissionIds()).toContain('notes:read');
+    expect(app.permissionIds()).toContain('calendar:read');
   });
 });
 

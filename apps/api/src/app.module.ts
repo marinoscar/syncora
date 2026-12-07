@@ -7,7 +7,7 @@ import { ZodValidationPipe } from 'nestjs-zod';
 import { RegistryFreezeService } from '@marinoscar/platform-api/core';
 
 import configuration from './config/configuration';
-import { NotesModule } from './notes/notes.module';
+import { CalendarModule } from './calendar/calendar.module';
 import { PLATFORM_MODULES } from './platform/platform';
 import { PrismaModule } from './prisma/prisma.service';
 
@@ -24,7 +24,7 @@ import { PrismaModule } from './prisma/prisma.service';
     PrismaModule,
     ...PLATFORM_MODULES,
     // The app's features.
-    NotesModule,
+    CalendarModule,
   ],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },

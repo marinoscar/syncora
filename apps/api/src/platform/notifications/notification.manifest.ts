@@ -33,7 +33,7 @@ import {
 import { contributions } from '../slices/contributions';
 import { isSliceEnabled } from '../slices/manifest';
 import { IDENTITY_NOTIFICATIONS } from './identity.notifications';
-import { NOTES_NOTIFICATIONS } from './notes-archived.notification';
+import { CALENDAR_NOTIFICATIONS } from '../../calendar/calendar.notifications';
 
 /** The app's own channels (a webhook, SMS). Empty: the platform's three cover the sample. */
 export const APP_NOTIFICATION_CHANNELS: readonly NotificationChannelDef[] = [];
@@ -48,4 +48,4 @@ registerNotifications(BROADCASTS_NOTIFICATIONS);
 registerNotifications(OPS_NOTIFICATIONS);
 registerNotifications(NODES_NOTIFICATIONS);
 registerNotifications(contributions().notifications);
-registerNotifications(NOTES_NOTIFICATIONS);
+registerNotifications(CALENDAR_NOTIFICATIONS);

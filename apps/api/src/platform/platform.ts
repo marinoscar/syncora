@@ -13,14 +13,14 @@
 // composes the system settings request bodies from the registry. (The host
 // core's `maintenance` namespace is registered by `PlatformHostCoreModule.forRoot()`,
 // first in PLATFORM_MODULES, so before `SettingsModule.forRoot()` too.)
-import '../notes/notes.settings';
+import '../calendar/syncora.settings';
 import './storage.settings';
 // Everything the enabled slices add to the registries (settings namespaces,
 // credential purposes, storage prefixes, notifications, onboarding steps...).
 // Before the first `forRoot()` below, and never from `onModuleInit`.
 import './slices/bootstrap';
-// EXAMPLE OAuth scopes and one protected resource over the notes routes; delete it with `oauthServer: {}` below.
-import './oauth-example';
+// The MCP endpoint's OAuth scopes and protected resource.
+import '../mcp/mcp.oauth';
 
 import { APP_NAME } from '@app/shared';
 import { Global, Module, type ModuleMetadata, type Provider } from '@nestjs/common';

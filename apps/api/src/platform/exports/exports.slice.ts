@@ -15,7 +15,7 @@ export const exportsSlice: ApiSlice = {
   register: () => {
     const exports = require('@marinoscar/platform-api/exports') as typeof import('@marinoscar/platform-api/exports');
     const userData = require('@marinoscar/platform-api/user-data') as typeof import('@marinoscar/platform-api/user-data');
-    const { APP_EXPORT_SOURCES } = require('./notes.export-source') as typeof import('./notes.export-source');
+    const APP_EXPORT_SOURCES: readonly import('@marinoscar/platform-api/exports').ExportSource<any>[] = [];
     for (const source of APP_EXPORT_SOURCES) exports.registerExportSource(source);
     // An organization is not offboarded without a recent export of its data.
     userData.registerOffboardingPrecondition(userData.RECENT_ORG_EXPORT_PRECONDITION);

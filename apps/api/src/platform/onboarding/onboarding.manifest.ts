@@ -38,31 +38,52 @@ const STEP_OWNER: Readonly<Record<string, SliceId>> = {
   [ONBOARDING_STEP_IDS.NOTIFICATIONS]: 'notifications',
 };
 
-/** The minimal example of an app fact: how many notes the caller has. */
-export const NOTE_COUNT_FACT = 'notes.noteCount';
+/** How many calendar sources the caller has. */
+export const SOURCE_COUNT_FACT = 'calendar.sourceCount';
+/** Whether the caller connected Google Calendar. */
+export const GOOGLE_CONNECTED_FACT = 'calendar.googleConnected';
 
 export const APP_ONBOARDING_FACTS: readonly OnboardingFactDef[] = [
   {
-    id: NOTE_COUNT_FACT,
-    resolve: (ctx) => ctx.get(PrismaService).note.count({ where: { userId: ctx.caller.id } }),
+    id: SOURCE_COUNT_FACT,
+    resolve: (ctx) => ctx.get(PrismaService).calendarSource.count({ where: { userId: ctx.caller.id } }),
+  },
+  {
+    id: GOOGLE_CONNECTED_FACT,
+    resolve: async (ctx) =>
+      (await ctx.get(PrismaService).googleConnection.count({ where: { userId: ctx.caller.id, status: 'connected' } })) > 0,
   },
 ];
 
-/** The minimal example of an app step: write the first note. */
+/** Syncora's two setup steps: add a calendar source, connect Google. */
 export const APP_ONBOARDING_STEPS: readonly OnboardingStepDef[] = [
   {
-    id: 'notes.first-note',
+    id: 'calendar.first-source',
     audience: 'user',
     tier: 'recommended',
     order: 5,
-    title: 'Write your first note',
-    description: 'Notes are private to you: start one and it shows up here as done.',
-    actionLabel: 'Open notes',
-    href: '/notes',
-    permission: 'notes:read',
+    title: 'Add your Outlook calendar',
+    description: 'Create a source, choose which fields leave your computer, then point the connector at it.',
+    actionLabel: 'Open sources',
+    href: '/sources',
+    permission: 'calendar:read',
     skippable: true,
-    facts: [NOTE_COUNT_FACT],
-    evaluate: (facts) => ({ status: (facts[NOTE_COUNT_FACT] as number) > 0 ? 'done' : 'todo' }),
+    facts: [SOURCE_COUNT_FACT],
+    evaluate: (facts) => ({ status: (facts[SOURCE_COUNT_FACT] as number) > 0 ? 'done' : 'todo' }),
+  },
+  {
+    id: 'calendar.connect-google',
+    audience: 'user',
+    tier: 'recommended',
+    order: 6,
+    title: 'Connect Google Calendar',
+    description: 'Authorize Syncora to create its own calendar in your Google account and keep it in sync.',
+    actionLabel: 'Connect Google',
+    href: '/google',
+    permission: 'calendar:write',
+    skippable: true,
+    facts: [GOOGLE_CONNECTED_FACT],
+    evaluate: (facts) => ({ status: facts[GOOGLE_CONNECTED_FACT] === true ? 'done' : 'todo' }),
   },
 ];
 

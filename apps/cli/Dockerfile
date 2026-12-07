@@ -10,7 +10,11 @@ COPY apps/api/package.json ./apps/api/
 COPY apps/web/package.json ./apps/web/
 COPY apps/cli/package.json ./apps/cli/
 COPY packages/shared ./packages/shared/
-RUN npm ci --workspace=cli --include-workspace-root --ignore-scripts
+COPY packages/contract/package.json ./packages/contract/
+RUN npm ci --workspace=cli --workspace=@syncora/contract --include-workspace-root --ignore-scripts
+COPY tsconfig.base.json ./
+COPY packages/contract ./packages/contract/
+RUN npm run build -w @syncora/contract
 
 FROM base AS build
 COPY --from=deps /app ./

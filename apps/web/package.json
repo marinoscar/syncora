@@ -25,7 +25,8 @@
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-router-dom": "^7.17.0",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "@syncora/contract": "*"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.9.1",
