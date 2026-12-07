@@ -33,7 +33,7 @@ export const APP_OPENAPI: PlatformOpenApiOptions = {
  * degrades both to a 503, never the boot). Shared by the boot and the db-tier tests.
  */
 export async function createApp(): Promise<NestFastifyApplication> {
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter(), { bufferLogs: false });
+  const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter({ bodyLimit: 2 * 1024 * 1024 }), { bufferLogs: false });
   // Route and caller attributes on the HTTP server span (`http.route`, `app.route.matched`),
   // first so it runs ahead of every other hook. Only when the SDK is installed.
   registerRequestSpanAttributes(app.getHttpAdapter().getInstance(), sdk !== null);
