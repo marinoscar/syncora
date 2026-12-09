@@ -71,6 +71,36 @@ Useful flags:
 
 You should see: `syncora deploy status` reports healthy, and `https://syncora.marin.cr` shows the sign-in page.
 
+### On a server shared with other apps: host ports
+
+Each app on the server publishes a few ports on `127.0.0.1`:
+- `APP_BIND_PORT`: the port the shared proxy forwards to. Set it with `--port`.
+- `GREPTIME_BIND_PG_PORT`: the telemetry database's SQL port, for SSH tunnels.
+
+The defaults (`3535`, `14003`) are the same for every app built on the platform.
+
+**What the installer does:**
+- **Picks a free port** for every port variable that has no value yet, and says so: `Picked a free host port: GREPTIME_BIND_PG_PORT=14016 (14003 is held by …)`.
+- **Keeps a value that is already in `.env`.** If another app's container publishes that port, the install stops and suggests a free port.
+
+**Change a port:**
+- **In the terminal UI:** edit the value in the install form.
+- **From a shell:**
+  ```bash
+  syncora deploy install … --answer GREPTIME_BIND_PG_PORT=14016
+  ```
+- **With an older CLI** (platform before the fix for EnterpriseAppBase#1244), which ignores the answer: edit `/opt/infra/apps/syncora/repo/infra/compose/.env` directly, then re-run:
+  ```bash
+  sudo sed -i 's/^GREPTIME_BIND_PG_PORT=.*/GREPTIME_BIND_PG_PORT=14016/' /opt/infra/apps/syncora/repo/infra/compose/.env
+  ```
+
+**Find a free port.** List the ports other stacks already publish. `ss` misses a port that a stopped container still reserves, so ask Docker:
+```bash
+docker ps -a --format '{{.Names}} {{.Ports}}' | grep -o '127.0.0.1:[0-9]*' | sort -u
+```
+
+Never stop another app's container to free a port.
+
 ## 4. First sign-in and setup
 
 1. Sign in with Google using the `INITIAL_ADMIN_EMAIL` account. To let other people sign in, add them under **Administration → Users → Allowlist**.
@@ -156,6 +186,7 @@ Tools, scopes and Claude Code setup: [docs/mcp.md](../mcp.md).
 | Pushes fail with `GOOGLE_AUTH` | The grant was revoked. The user got a notification; reconnect on the Google page. |
 | `syncora snapshot push` answers 401 | The token expired or was revoked. Create a new personal access token. |
 | An MCP client gets 503 | The MCP server is off (section 7). |
+| Install fails at `stack-ports-free` or `bind-port-owner` | Another app on the server publishes that port. Choose another one: see "On a server shared with other apps" in section 3. |
 
 ## 9. Roll back
 
