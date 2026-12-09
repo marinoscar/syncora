@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-09
+
+### Fixed
+
+- **The VPS deploy builds** (#34). `syncora deploy install` failed at the build step with `lstat …/apps/stack-agent: no such file or directory`: the platform's `vps.compose.yml` builds the stack-agent sidecar from a folder only the platform repository has. A new app overlay, `infra/compose/app.vps.stack-agent-image.compose.yml`, runs the platform's published image (`ghcr.io/marinoscar/enterpriseappbase-stack-agent`, pinned to the platform version) instead. A CLI test keeps the pin equal to the installed platform version.
+
 ## [0.1.1] - 2026-12-09
 
 ### Fixed

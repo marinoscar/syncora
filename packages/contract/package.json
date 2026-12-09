@@ -1,6 +1,6 @@
 {
   "name": "@syncora/contract",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Syncora's wire contract: the strict calendar snapshot schema, field policies and the pure reconciliation planner, shared by the API, the web app and the CLI.",
   "type": "commonjs",
