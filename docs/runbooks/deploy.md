@@ -89,7 +89,7 @@ The defaults (`3535`, `14003`) are the same for every app built on the platform.
   ```bash
   syncora deploy install … --answer GREPTIME_BIND_PG_PORT=14016
   ```
-- **With an older CLI** (platform before the fix for EnterpriseAppBase#1244), which ignores the answer: edit `/opt/infra/apps/syncora/repo/infra/compose/.env` directly, then re-run:
+- **With an older CLI** (platform before 0.1.0-next.46; update it with the install command in section 3), which ignores the answer: edit `/opt/infra/apps/syncora/repo/infra/compose/.env` directly, then re-run:
   ```bash
   sudo sed -i 's/^GREPTIME_BIND_PG_PORT=.*/GREPTIME_BIND_PG_PORT=14016/' /opt/infra/apps/syncora/repo/infra/compose/.env
   ```
