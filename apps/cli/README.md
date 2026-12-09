@@ -42,7 +42,7 @@ A first install prints `installing: …` instead. If `~/.local/bin` is not on yo
 Check it:
 
 ```bash
-syncora --version     # 0.1.0 (platform 0.1.0-next.45)
+syncora --version     # 0.1.1 (platform 0.1.0-next.46)
 syncora --help
 ```
 

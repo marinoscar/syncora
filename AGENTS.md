@@ -83,6 +83,27 @@ cd apps/api && npm run db:compose      # after editing a fragment in apps/api/pr
 
 Run the dev stack with the Compose commands in README, "Run it". Use the `npm run prisma:*` scripts, never bare `npx prisma`.
 
+## MANDATORY: Bump the version with every shipped change
+
+The version is how the owner tells, from `syncora --version`, the About page or the software-update page, that a server or a CLI has a change. A change that reaches a user without a new version looks like it was never deployed.
+
+- **When:** every PR that changes what a user runs. That includes:
+  - the CLI: a command, an option, output or a fix;
+  - the API or the web app;
+  - a platform package update (`@marinoscar/platform-*`);
+  - `install.sh`;
+  - the deploy files under `infra/`.
+
+  A PR that only changes docs, tests or CI does not bump.
+- **How:** Semantic Versioning. A **patch** for a fix or a dependency update, a **minor** for a new command, option, page, route or MCP tool. Pre-1.0, a breaking change is also a minor. Set the same version, in the same PR as the change, in all six manifests:
+  - the root `package.json`;
+  - `apps/api`, `apps/web` and `apps/cli`;
+  - `packages/contract` and `packages/shared`.
+
+  Then run `npm install` so `package-lock.json` follows.
+- **CHANGELOG:** add an entry under the new version in `CHANGELOG.md`, with what changed for the user and the issue numbers.
+- **Check:** `node apps/cli/dist/cli.js --version` (after `npm run build --workspace=cli`) prints the new version. Put that line in the PR body.
+
 ## Commits
 
 Conventional Commits (`<type>(<scope>): <summary>`), small and single-purpose, a behaviour change with its tests. Reference the issue in the PR. Pushes and PRs follow "Issue-driven development" above.
