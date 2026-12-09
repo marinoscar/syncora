@@ -1,6 +1,6 @@
 {
   "name": "syncora",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "An app built on the @marinoscar/platform-* packages, started from the platform starter.",
   "workspaces": [
