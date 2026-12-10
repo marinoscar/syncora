@@ -50,6 +50,10 @@ $script:SyncoraFieldKinds = @{
     mode              = 'word'
     # Test mode's output format: table or json.
     format            = 'word'
+    # The run's state for status.json: token_required (issue #24).
+    state             = 'word'
+    # Where the scan window came from: server or local.
+    windowSource      = 'word'
     # Upper-case codes: CONFIG_INVALID, RUN_IN_PROGRESS ...
     code              = 'code'
     # A .NET type name, never an exception message.
