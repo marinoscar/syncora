@@ -56,7 +56,7 @@ export class SnapshotsService {
 
     const parsed = snapshotSchema.safeParse(raw);
     if (!parsed.success) {
-      throw new BadRequestException({ message: 'Invalid snapshot', code: 'INVALID_SNAPSHOT', issues: describeIssues(parsed.error) });
+      throw new BadRequestException({ message: 'Invalid snapshot', code: 'INVALID_SNAPSHOT', details: { issues: describeIssues(parsed.error) } });
     }
     const snapshot = parsed.data;
     const policy: FieldPolicy = {

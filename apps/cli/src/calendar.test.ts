@@ -1,14 +1,14 @@
 import { PassThrough } from 'node:stream';
 
 import { createCli } from '@marinoscar/platform-cli';
-import { ApiClient } from '@marinoscar/platform-cli/api-client';
+import { ApiClient, ApiError } from '@marinoscar/platform-cli/api-client';
 import { resetCliForTests } from '@marinoscar/platform-cli/testing';
 import { Command } from 'commander';
 import type { SourceDto } from '@syncora/contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { APP_CLI_OPTIONS } from './app.js';
-import { InvalidSnapshotError, calendarCommands, parseWhen, readSnapshot, sourceLine } from './calendar.command.js';
+import { InvalidSnapshotError, calendarCommands, explainRefusal, parseWhen, readSnapshot, sourceLine } from './calendar.command.js';
 import { mcpHeaders, serveMcpStdio } from './mcp.command.js';
 import { setSyncoraApiFactory } from './syncora-api.js';
 
@@ -81,6 +81,28 @@ describe('snapshot files', () => {
     expect(parseWhen('-1d', now)).toBe('2026-12-06T00:00:00.000Z');
     expect(parseWhen('2026-12-08T10:00:00-06:00')).toBe('2026-12-08T16:00:00.000Z');
     expect(() => parseWhen('tomorrow')).toThrow(/Not a time/);
+  });
+});
+
+describe('a refused snapshot', () => {
+  const refusal = (body: unknown) =>
+    ApiError.fromBody({ status: 400, statusText: 'Bad Request', rawBody: JSON.stringify(body), method: 'POST', url: 'https://syncora.example.test/api/sources/x/snapshots' });
+
+  it('shows the code and the issues from details.issues', () => {
+    const e = explainRefusal(refusal({ statusCode: 400, code: 'INVALID_SNAPSHOT', message: 'Invalid snapshot', details: { issues: ['events.0.attendees: Unrecognized key'] } })) as Error;
+    expect(e.message).toContain('INVALID_SNAPSHOT');
+    expect(e.message).toContain('events.0.attendees: Unrecognized key');
+  });
+
+  it('falls back to a top-level issues list and keeps the code', () => {
+    const e = explainRefusal(refusal({ code: 'INVALID_SNAPSHOT', message: 'Invalid snapshot', issues: ['window: Required'] })) as Error;
+    expect(e.message).toContain('[INVALID_SNAPSHOT]');
+    expect(e.message).toContain('window: Required');
+  });
+
+  it('leaves other errors alone', () => {
+    const other = new Error('boom');
+    expect(explainRefusal(other)).toBe(other);
   });
 });
 

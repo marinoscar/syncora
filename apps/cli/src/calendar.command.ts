@@ -15,6 +15,8 @@ import {
   type StatusDto,
 } from '@syncora/contract';
 
+import { ApiError } from '@marinoscar/platform-cli/api-client';
+
 import { syncoraApi } from './syncora-api.js';
 
 const out = (s: string): void => {
@@ -74,6 +76,36 @@ export function readSnapshot(path: string, read: (p: string) => string = (p) => 
   const parsed = snapshotSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, errors: describeIssues(parsed.error) };
   return { ok: true, snapshot: raw, events: parsed.data.events.length };
+}
+
+/**
+ * The server's refusal, readable: its code and its content-free `issues`
+ * (`path: message` lines). Reads `details.issues` (the platform envelope) and
+ * falls back to a top-level `issues`. Anything that is not an `ApiError` is
+ * returned unchanged.
+ */
+export function explainRefusal(error: unknown): unknown {
+  if (!(error instanceof ApiError)) return error;
+  let issues: unknown = (error.details as { issues?: unknown } | undefined)?.issues;
+  if (issues === undefined) {
+    try {
+      issues = (JSON.parse(error.rawBody ?? '') as { issues?: unknown }).issues;
+    } catch {
+      issues = undefined;
+    }
+  }
+  const lines = Array.isArray(issues) ? issues.map((i) => (typeof i === 'string' ? i : JSON.stringify(i))) : [];
+  const head = error.code ? `${error.serverMessage} [${error.code}]` : error.serverMessage;
+  return new ApiError({
+    status: error.status,
+    serverMessage: lines.length ? `${head}\n  ${lines.join('\n  ')}` : head,
+    code: error.code,
+    details: error.details,
+    method: error.method,
+    url: error.url,
+    structured: error.structured,
+    rawBody: error.rawBody,
+  });
 }
 
 /** A snapshot the contract refuses: nothing is sent, and the command exits non-zero. */
@@ -221,7 +253,11 @@ export const calendarCommands: CliCommandRegistration = (program: Command) => {
       const r = readSnapshot(file);
       if (!r.ok) throw new InvalidSnapshotError(r.errors);
       const key = o.idempotencyKey ?? randomUUID();
-      const run = await syncoraApi().post<SnapshotRunDto>(`/sources/${o.source}/snapshots`, r.snapshot, { headers: { 'idempotency-key': key } });
+      const run = await syncoraApi()
+        .post<SnapshotRunDto>(`/sources/${o.source}/snapshots`, r.snapshot, { headers: { 'idempotency-key': key } })
+        .catch((e: unknown) => {
+          throw explainRefusal(e);
+        });
       if (o.json) return json(run);
       out(snapshotLine(run));
       if (run.pushJobId) out(`Push to Google queued (job ${run.pushJobId}).`);

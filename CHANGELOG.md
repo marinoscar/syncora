@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-10
+
+### Fixed
+
+- **A refused snapshot says why** (#42). `POST /api/sources/:id/snapshots` answers `400` with `code: "INVALID_SNAPSHOT"` and the content-free `details.issues` (`path: message` lines, never a value), and `400 INVALID_IDEMPOTENCY_KEY` for a bad `Idempotency-Key`; before, the platform reduced both to `BAD_REQUEST`. The app's error codes are now registered with the platform. `GOOGLE_NOT_CONFIGURED` is now always `503` (the connect route answered `400`). `syncora snapshot push` shows the code and the issues. `docs/connector-api.md` shows the real body.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added
