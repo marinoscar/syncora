@@ -42,6 +42,7 @@ function Test-SyncoraDpapiAvailable {
 }
 
 function New-SyncoraTokenStoreError {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Builds an object; changes no state.')]
     [CmdletBinding()]
     [OutputType([System.Management.Automation.ErrorRecord])]
     param()
@@ -130,7 +131,7 @@ function ConvertTo-SyncoraSecureString {
     $secure = New-Object System.Security.SecureString
     foreach ($ch in $Text.ToCharArray()) { $secure.AppendChar($ch) }
     $secure.MakeReadOnly()
-    return , $secure
+    return $secure
 }
 
 function Get-SyncoraPlainToken {
@@ -195,6 +196,7 @@ function Read-SyncoraTokenEnvelope {
     SavedAt; ServerHost; ExpiresAt (UTC DateTime or $null) }.
     #>
     [CmdletBinding()]
+    [OutputType([hashtable], [string])]
     param([Parameter(Mandatory = $true)][string]$Path)
 
     if (-not [IO.File]::Exists($Path)) { return $null }
@@ -268,8 +270,10 @@ function Save-SyncoraToken {
     <#
     .SYNOPSIS
     Protects (DPAPI) and saves a validated token for the configured server.
+    Returns $true when saved.
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
+    [OutputType([bool])]
     param(
         [Parameter(Mandatory = $true)][System.Security.SecureString]$Token,
         [Parameter(Mandatory = $true)][string]$ServerHost,
@@ -382,6 +386,7 @@ function New-SyncoraSessionError {
     The typed error for a session call that did not answer 200 or 401:
     exit 5 (network, 5xx, 429; the token is kept) or exit 6 (403, 404, other 4xx).
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Builds an object; changes no state.')]
     [CmdletBinding()]
     [OutputType([System.Management.Automation.ErrorRecord])]
     param([Parameter(Mandatory = $true)] $Response, [Parameter(Mandatory = $true)] $Config)
@@ -453,6 +458,7 @@ function Request-SyncoraTokenInteractive {
 
 function New-SyncoraTokenRequiredResult {
     # The pipeline's result when no valid token is available: exit 3, state token_required.
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Builds an object; changes no state.')]
     [CmdletBinding()]
     [OutputType([hashtable])]
     param([Parameter(Mandatory = $true)][string]$Code, [AllowNull()] $ExpiresAt = $null)
@@ -462,7 +468,7 @@ function New-SyncoraTokenRequiredResult {
     return @{ ExitCode = $SyncoraExit.TokenInvalid; Code = $Code; Status = $status }
 }
 
-function Set-SyncoraContextToken {
+function Register-SyncoraSessionToken {
     <#
     .SYNOPSIS
     Puts a validated token and its session on the context, records its expiry
@@ -522,9 +528,9 @@ function Resolve-SyncoraToken {
     if ($null -ne $stored.Token) {
         $response = Get-SyncoraSession -Config $config -Token $stored.Token -Context $Context
         if ($response.Ok) {
-            Set-SyncoraContextToken -Context $Context -Token $stored.Token -Session $response.Session
+            Register-SyncoraSessionToken -Context $Context -Token $stored.Token -Session $response.Session
             $known = $Context['TokenExpiry'].ExpiresAt
-            if ($known -ne $stored.ExpiresAt) {
+            if ($known -ne $stored.ExpiresAt -and (Test-SyncoraShouldProcess -Context $Context -Target $path -Action 'Record the token''s expiry')) {
                 # Keep the last known expiry next to the token (TOKEN_EXPIRED later).
                 try {
                     Save-SyncoraTokenEnvelope -Path $path -Protected $stored.Envelope.Protected -ServerHost $serverHost -ExpiresAt $known -WhatIf:$false -Confirm:$false
@@ -563,8 +569,8 @@ function Resolve-SyncoraToken {
         Write-SyncoraTokenMessage -Context $Context -Message ('No valid token after {0} attempts.' -f $script:SyncoraTokenAttempts)
         return (New-SyncoraTokenRequiredResult -Code 'TOKEN_REQUIRED')
     }
-    Set-SyncoraContextToken -Context $Context -Token $entered.Token -Session $entered.Session
-    if (Save-SyncoraToken -Token $entered.Token -ServerHost $serverHost -ExpiresAt $Context['TokenExpiry'].ExpiresAt -Path $path -Confirm:$false -WhatIf:(-not (Test-SyncoraShouldProcess -Context $Context -Target $path -Action 'Save the Syncora token'))) {
+    Register-SyncoraSessionToken -Context $Context -Token $entered.Token -Session $entered.Session
+    if ((Test-SyncoraShouldProcess -Context $Context -Target $path -Action 'Save the Syncora token') -and (Save-SyncoraToken -Token $entered.Token -ServerHost $serverHost -ExpiresAt $Context['TokenExpiry'].ExpiresAt -Path $path -Confirm:$false)) {
         Write-SyncoraLog -Event 'token.saved' -Level 'info' -Data @{ serverHost = $serverHost }
         Write-SyncoraTokenMessage -Context $Context -Message ('The token is saved for this Windows user ({0}).' -f $path)
     }
@@ -573,6 +579,7 @@ function Resolve-SyncoraToken {
 
 function Test-SyncoraShouldProcess {
     # $Context.Cmdlet.ShouldProcess(...) when there is a cmdlet (the entry point), else $true.
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Asks the entry point''s cmdlet, which supports ShouldProcess (-WhatIf).')]
     [CmdletBinding()]
     [OutputType([bool])]
     param([Parameter(Mandatory = $true)] $Context, [string]$Target, [string]$Action)
@@ -605,10 +612,13 @@ function Invoke-SyncoraSetToken {
         Write-SyncoraTokenMessage -Context $Context -Message ('No valid token after {0} attempts; nothing was saved.' -f $script:SyncoraTokenAttempts)
         return (New-SyncoraTokenRequiredResult -Code 'TOKEN_REQUIRED')
     }
-    Set-SyncoraContextToken -Context $Context -Token $entered.Token -Session $entered.Session
+    Register-SyncoraSessionToken -Context $Context -Token $entered.Token -Session $entered.Session
     $serverHost = Get-SyncoraServerHost -Config $config
     $path = Get-SyncoraCredentialPath
-    $saved = Save-SyncoraToken -Token $entered.Token -ServerHost $serverHost -ExpiresAt $Context['TokenExpiry'].ExpiresAt -Path $path -Confirm:$false -WhatIf:(-not (Test-SyncoraShouldProcess -Context $Context -Target $path -Action 'Save the Syncora token'))
+    $saved = $false
+    if (Test-SyncoraShouldProcess -Context $Context -Target $path -Action 'Save the Syncora token') {
+        $saved = Save-SyncoraToken -Token $entered.Token -ServerHost $serverHost -ExpiresAt $Context['TokenExpiry'].ExpiresAt -Path $path -Confirm:$false
+    }
     if ($saved) {
         Write-SyncoraLog -Event 'token.saved' -Level 'info' -Data @{ serverHost = $serverHost }
         $name = [string](Get-SyncoraJsonProperty -Object $entered.Session -Path 'user.displayName')

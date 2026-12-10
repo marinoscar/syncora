@@ -19,7 +19,7 @@
 $script:SyncoraHttpMaxBodyBytes = 4 * 1024 * 1024
 $script:SyncoraTlsInitialized = $false
 
-function Initialize-SyncoraTls {
+function Initialize-SyncoraTlsProtocol {
     <#
     .SYNOPSIS
     Adds TLS 1.2 (and 1.3 when the runtime knows it) to the protocols
@@ -172,7 +172,7 @@ function Invoke-SyncoraHttp {
     )
 
     Assert-SyncoraNetworkAllowed -Context $Context
-    Initialize-SyncoraTls
+    Initialize-SyncoraTlsProtocol
 
     $target = [Uri]$Uri
     $serverHost = $target.Authority
@@ -295,6 +295,7 @@ function ConvertTo-SyncoraUtcDateTime {
     ConvertFrom-Json already turns ISO strings into DateTime; 5.1 leaves strings.
     #>
     [CmdletBinding()]
+    [OutputType([DateTime])]
     param([AllowNull()] $Value)
 
     if ($null -eq $Value) { return $null }

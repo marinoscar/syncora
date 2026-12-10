@@ -49,6 +49,8 @@ Describe 'sync and test modes over a (fake) Outlook' {
         Mock Test-SyncoraNewOutlookInstalled { $false }
         $script:FakeApp = New-FakeOutlookWithMarker
         Mock New-SyncoraOutlookApplication { $script:FakeApp }
+        # The token step (Token.Tests.ps1) passes: a valid token, no session window.
+        Mock Resolve-SyncoraToken { $null }
     }
 
     It 'builds a complete snapshot: exit 0, counts in the log and status, no content (<Mode>)' -TestCases @(
@@ -139,9 +141,18 @@ Describe 'sync and test modes over a (fake) Outlook' {
         @($lines | Where-Object { $_.event -eq 'run.end' })[0].code | Should -Be 'SNAPSHOT_INVALID'
     }
 
-    It 'leaves set_token and reset_token alone (later issues)' {
+    It 'set_token and reset_token never read Outlook' {
         Write-PipelineConfig -EnvInfo $envInfo
         Invoke-SyncoraMain -ResetToken -Quiet -NonInteractive | Should -Be 0
+        Invoke-SyncoraMain -SetToken -Quiet -NonInteractive | Should -Be 3
         Should -Invoke New-SyncoraOutlookApplication -Times 0 -Exactly
+    }
+
+    It 'resolves the token before reading Outlook, and stops there without one (exit 3)' {
+        Mock Resolve-SyncoraToken { @{ ExitCode = 3; Code = 'TOKEN_REQUIRED'; Status = @{ state = 'token_required' } } }
+        Write-PipelineConfig -EnvInfo $envInfo
+        Invoke-SyncoraMain -Quiet -NonInteractive | Should -Be 3
+        Should -Invoke New-SyncoraOutlookApplication -Times 0 -Exactly
+        (Read-SyncoraStatus -Path $envInfo.StatusPath).lastRun['state'] | Should -Be 'token_required'
     }
 }

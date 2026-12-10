@@ -87,6 +87,17 @@ Describe 'Write-SyncoraLog' {
         foreach ($field in @('duplicates', 'invalid', 'issues', 'calendarIndex')) { $lines[1].$field | Should -Be '<redacted>' }
     }
 
+    It 'keeps the token step''s words (state, windowSource) as lower-case words only' {
+        Initialize-SyncoraLogTarget -Directory $dir
+        Write-SyncoraLog -Event 'token.required' -Data @{ state = 'token_required'; windowSource = 'server' }
+        Write-SyncoraLog -Event 'token.required' -Data @{ state = 'pat_TOKENMARKER0000'; windowSource = 'Server Window' }
+        $lines = @(Get-SyncoraTestLogLine -Directory $dir)
+        $lines[0].state | Should -Be 'token_required'
+        $lines[0].windowSource | Should -Be 'server'
+        $lines[1].state | Should -Be '<redacted>'
+        $lines[1].windowSource | Should -Be '<redacted>'
+    }
+
     It 'matches field names case-sensitively' {
         Initialize-SyncoraLogTarget -Directory $dir
         Write-SyncoraLog -Event 'x' -Data @{ Code = 'OK'; RECEIVED = 1 }
