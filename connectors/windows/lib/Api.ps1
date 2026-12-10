@@ -378,3 +378,235 @@ function Get-SyncoraSession {
         NetworkError = $networkError
     }
 }
+
+# --- Sending the snapshot (issue #25) -------------------------------------
+
+$script:SyncoraRetryBaseSeconds = 2
+$script:SyncoraRetryCapSeconds = 60
+$script:SyncoraRetryAfterCapSeconds = 300
+$script:SyncoraRandom = New-Object System.Random
+$script:SyncoraGuidPattern = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+
+function Wait-SyncoraRetry {
+    <#
+    .SYNOPSIS
+    Sleeps between two attempts. Its own function so the tests can mock it.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][double]$Seconds)
+
+    if ($Seconds -gt 0) { Start-Sleep -Milliseconds ([int][Math]::Ceiling($Seconds * 1000)) }
+}
+
+function Get-SyncoraJitter {
+    # A random factor in [0, 1). Its own function so the tests can mock it.
+    [CmdletBinding()]
+    [OutputType([double])]
+    param()
+    return $script:SyncoraRandom.NextDouble()
+}
+
+function ConvertFrom-SyncoraRetryAfter {
+    <#
+    .SYNOPSIS
+    A Retry-After header (delta seconds, or an HTTP date) as whole seconds
+    from -NowUtc (never negative), or $null when it is absent or unreadable.
+    #>
+    [CmdletBinding()]
+    param([AllowNull()][AllowEmptyString()][string]$Value, [DateTime]$NowUtc = [DateTime]::UtcNow)
+
+    if (-not $Value) { return $null }
+    $text = $Value.Trim()
+    if ($text -match '^[0-9]{1,9}$') { return [double][long]$text }
+    $parsed = [DateTimeOffset]::MinValue
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    $styles = [Globalization.DateTimeStyles]::AssumeUniversal
+    if ([DateTimeOffset]::TryParseExact($text, 'r', $culture, $styles, [ref]$parsed) -or [DateTimeOffset]::TryParse($text, $culture, $styles, [ref]$parsed)) {
+        $seconds = [Math]::Ceiling(($parsed.UtcDateTime - $NowUtc).TotalSeconds)
+        if ($seconds -lt 0) { $seconds = 0 }
+        return [double]$seconds
+    }
+    return $null
+}
+
+function Get-SyncoraRetryDelay {
+    <#
+    .SYNOPSIS
+    How long to wait before the next attempt: the server's Retry-After when it
+    gives one (capped at 300 s), else exponential backoff with jitter (2 s
+    doubled per attempt, capped at 60 s, then 50-100 % of it).
+
+    .OUTPUTS
+    @{ Seconds = <double>; FromServer = <bool> }.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory = $true)][ValidateRange(1, 1000)][int]$Attempt,
+        [AllowNull()][AllowEmptyString()][string]$RetryAfter = $null,
+        [DateTime]$NowUtc = [DateTime]::UtcNow
+    )
+
+    $after = ConvertFrom-SyncoraRetryAfter -Value $RetryAfter -NowUtc $NowUtc
+    if ($null -ne $after) {
+        return @{ Seconds = [double][Math]::Min($after, $script:SyncoraRetryAfterCapSeconds); FromServer = $true }
+    }
+    $base = [Math]::Min([double]$script:SyncoraRetryCapSeconds, $script:SyncoraRetryBaseSeconds * [Math]::Pow(2, [Math]::Min($Attempt - 1, 30)))
+    $jitter = [double](Get-SyncoraJitter)
+    if ($jitter -lt 0) { $jitter = 0 }
+    if ($jitter -gt 1) { $jitter = 1 }
+    return @{ Seconds = $base * (0.5 + 0.5 * $jitter); FromServer = $false }
+}
+
+function Get-SyncoraSendOutcome {
+    <#
+    .SYNOPSIS
+    One HTTP result of the snapshot request as an outcome word: accepted
+    (2xx), retry (network, 5xx, 429), unauthorized (401), forbidden (403),
+    not_found (404), too_large (413) or refused (any other status).
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory = $true)] $Response)
+
+    if ($Response.NetworkError) { return 'retry' }
+    $status = [int]$Response.Status
+    if ($status -ge 200 -and $status -lt 300) { return 'accepted' }
+    if ($status -eq 429 -or $status -ge 500) { return 'retry' }
+    if ($status -eq 401) { return 'unauthorized' }
+    if ($status -eq 403) { return 'forbidden' }
+    if ($status -eq 404) { return 'not_found' }
+    if ($status -eq 413) { return 'too_large' }
+    return 'refused'
+}
+
+function Get-SyncoraServerErrorInfo {
+    <#
+    .SYNOPSIS
+    The machine-readable part of an error body only: @{ Code (the server's
+    UPPER_SNAKE code, or $null); Issues (how many issues it lists, or $null) }.
+    Never the message or the issue text, which could echo content. Reads
+    code and issues at the top level ({ statusCode, code, message, issues })
+    or under details / error ({ details: { issues } }, { error: { code } }).
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param([AllowNull()] $Body)
+
+    $code = $null
+    foreach ($path in @('code', 'error.code')) {
+        $value = Get-SyncoraJsonProperty -Object $Body -Path $path
+        if ($value -is [string] -and $value -cmatch '^[A-Z][A-Z0-9_]{0,63}$') { $code = $value; break }
+    }
+    $issues = $null
+    foreach ($path in @('issues', 'details.issues', 'error.issues')) {
+        $value = Get-SyncoraJsonProperty -Object $Body -Path $path
+        if ($null -ne $value -and $value -isnot [string] -and $value -is [System.Collections.IEnumerable]) { $issues = @($value).Count; break }
+    }
+    return @{ Code = $code; Issues = $issues }
+}
+
+function Get-SyncoraIdempotencyKey {
+    <#
+    .SYNOPSIS
+    The run's Idempotency-Key: its RunId (a GUID, which the server's
+    [A-Za-z0-9._:-]{8,128} accepts), else a new GUID; kept on the context so
+    every attempt of the run sends the same key.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory = $true)] $Context)
+
+    $key = [string](Get-SyncoraValue -Map $Context -Name 'IdempotencyKey' -Default '')
+    if ($key) { return $key }
+    $runId = [string](Get-SyncoraValue -Map $Context -Name 'RunId' -Default '')
+    if ($runId -match $script:SyncoraGuidPattern) { $key = $runId.ToLowerInvariant() }
+    else { $key = [guid]::NewGuid().ToString() }
+    $Context['IdempotencyKey'] = $key
+    return $key
+}
+
+function Send-SyncoraSnapshot {
+    <#
+    .SYNOPSIS
+    POST /api/sources/<sourceId>/snapshots (docs/connector-api.md, section 3)
+    with the token, Content-Type application/json and the run's
+    Idempotency-Key, retrying network errors, 5xx and 429.
+
+    .DESCRIPTION
+    Up to server.retries retries after the first attempt. The wait is the
+    server's Retry-After (seconds or an HTTP date, capped at 300 s) or
+    exponential backoff with jitter (Get-SyncoraRetryDelay), through
+    Wait-SyncoraRetry. Every attempt sends the same Idempotency-Key, so a
+    retry of a snapshot the server already applied is answered "replayed"
+    and applies nothing twice. Any other status is final (not retried). The
+    token is turned into text for the Authorization header of each attempt
+    only. Never throws for an HTTP status or a network failure.
+
+    .PARAMETER Body
+    The snapshot JSON (ConvertTo-SyncoraSnapshotJson). Never logged.
+
+    .OUTPUTS
+    @{ Outcome (accepted, unauthorized, forbidden, not_found, too_large,
+    refused, unreachable); Status (the last HTTP status, 0 without a
+    response); NetworkError; Body (the last parsed response body);
+    Attempts; DurationMs; IdempotencyKey }.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory = $true)] $Config,
+        [Parameter(Mandatory = $true)][System.Security.SecureString]$Token,
+        [Parameter(Mandatory = $true)][string]$Body,
+        [Parameter(Mandatory = $true)][ValidatePattern('^[A-Za-z0-9._:-]{8,128}$')][string]$IdempotencyKey,
+        $Context = $null
+    )
+
+    Assert-SyncoraNetworkAllowed -Context $Context
+    $uri = Get-SyncoraApiUri -Config $Config -PathAndQuery ('/api/sources/' + [Uri]::EscapeDataString([string]$Config['sourceId']) + '/snapshots')
+    $maxAttempts = [int]$Config['server']['retries'] + 1
+    $timeout = [int]$Config['server']['timeoutSeconds']
+    $proxy = $Config['server']['proxy']
+    $stopwatch = [Diagnostics.Stopwatch]::StartNew()
+    $attempt = 0
+    $outcome = 'unreachable'
+    $response = $null
+    while ($true) {
+        $attempt++
+        $headers = @{
+            'Authorization'   = ('Bearer ' + (Get-SyncoraPlainToken -Token $Token))
+            'Content-Type'    = 'application/json'
+            'Idempotency-Key' = $IdempotencyKey
+        }
+        try {
+            $response = Invoke-SyncoraHttp -Method 'POST' -Uri $uri -Headers $headers -Body $Body -TimeoutSeconds $timeout -Proxy $proxy -Context $Context
+        }
+        finally {
+            $headers.Clear()
+        }
+        $outcome = Get-SyncoraSendOutcome -Response $response
+        if ($outcome -ne 'retry') { break }
+        if ($attempt -ge $maxAttempts) { $outcome = 'unreachable'; break }
+
+        $retryAfter = $null
+        if ($null -ne $response.Headers -and $response.Headers.Contains('retry-after')) { $retryAfter = [string]$response.Headers['retry-after'] }
+        $delay = Get-SyncoraRetryDelay -Attempt $attempt -RetryAfter $retryAfter
+        $data = @{ attempt = $attempt; waitMs = [long][Math]::Ceiling($delay.Seconds * 1000) }
+        if ($response.NetworkError) { $data['code'] = [string]$response.NetworkError } else { $data['httpStatus'] = [int]$response.Status }
+        if ($delay.FromServer) { $data['retryAfterSeconds'] = [long]$delay.Seconds }
+        Write-SyncoraLog -Event 'snapshot.retry' -Level 'warn' -Data $data
+        Wait-SyncoraRetry -Seconds $delay.Seconds
+    }
+
+    $networkError = $null
+    if ($response.NetworkError) { $networkError = [string]$response.NetworkError }
+    return @{
+        Outcome        = $outcome
+        Status         = [int]$response.Status
+        NetworkError   = $networkError
+        Body           = $response.Body
+        Attempts       = $attempt
+        DurationMs     = [long]$stopwatch.ElapsedMilliseconds
+        IdempotencyKey = $IdempotencyKey
+    }
+}
