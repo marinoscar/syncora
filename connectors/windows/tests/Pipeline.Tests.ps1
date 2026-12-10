@@ -51,6 +51,8 @@ Describe 'sync and test modes over a (fake) Outlook' {
         Mock New-SyncoraOutlookApplication { $script:FakeApp }
         # The token step (Token.Tests.ps1) passes: a valid token, no session window.
         Mock Resolve-SyncoraToken { $null }
+        # Sending is Send.Tests.ps1's subject: here it passes the build's result through.
+        Mock Invoke-SyncoraSnapshotSend { $Result }
     }
 
     It 'builds a complete snapshot: exit 0, counts in the log and status, no content (<Mode>)' -TestCases @(

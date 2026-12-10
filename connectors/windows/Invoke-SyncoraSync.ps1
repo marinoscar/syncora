@@ -133,8 +133,9 @@ function Invoke-SyncoraPipeline {
     Write-SyncoraTestOutput) and returns: the token (E02.6) and the API
     (E02.7) belong to the sync branch only, after that return. sync resolves
     the token first (E02.6, Resolve-SyncoraToken), so a headless run without
-    one ends (exit 3) before Outlook is read. set_token and reset_token manage
-    the saved token (lib/Token.ps1).
+    one ends (exit 3) before Outlook is read, then sends the snapshot (E02.7,
+    Invoke-SyncoraSnapshotSend). set_token and reset_token manage the saved
+    token (lib/Token.ps1).
 
     .PARAMETER Context
     Mode (sync, test, set_token, reset_token), Config, RunId, ConnectorVersion,
@@ -183,17 +184,138 @@ function Invoke-SyncoraPipeline {
 function Invoke-SyncoraSnapshotSend {
     <#
     .SYNOPSIS
-    sync mode: sends $Context.Snapshot (E02.7, #25; today it returns -Result
-    unchanged). Never reached in test mode; it asserts that, as every network
-    call will.
+    sync mode: sends $Context.Snapshot (E02.7, #25) and turns the server's
+    answer into the run's result. Never reached in test mode; it asserts
+    that, as every network call does.
+
+    .DESCRIPTION
+    Caps the events at the session's server.maxSnapshotEvents (a capped
+    snapshot is sent with complete = false), sends it with Send-SyncoraSnapshot
+    (the run's Idempotency-Key, retries) and maps the outcome:
+    accepted -> exit 0 (OK), or 8 (SNAPSHOT_PARTIAL) when the snapshot sent
+    was incomplete; 401 -> exit 3 (TOKEN_REJECTED, state token_required; no
+    prompt, the saved token is kept); network, 5xx, 429 after the retries ->
+    exit 5 (SERVER_UNREACHABLE); 403, 404, 413 and any other status -> exit 6
+    (TOKEN_FORBIDDEN, SOURCE_NOT_FOUND, SNAPSHOT_TOO_LARGE, SNAPSHOT_REFUSED).
+    Only counts, codes and ids are logged or returned.
+
+    .PARAMETER Result
+    The build step's result (its Status counts are kept).
     #>
     [CmdletBinding()]
     [OutputType([hashtable])]
     param([Parameter(Mandatory = $true)] $Context, [Parameter(Mandatory = $true)] $Result)
 
     Assert-SyncoraNetworkAllowed -Context $Context
-    # TODO(#25): send $Context.Snapshot with $Context.Token (Get-SyncoraPlainToken at the request).
-    return $Result
+    $snapshot = Get-SyncoraValue -Map $Context -Name 'Snapshot'
+    $token = Get-SyncoraValue -Map $Context -Name 'Token'
+    if ($null -eq $snapshot -or $token -isnot [System.Security.SecureString]) {
+        throw (New-SyncoraError -Code 'SEND_NOT_READY' -Exit $SyncoraExit.Unexpected -Message 'The send step needs a built snapshot and a validated token (a connector bug); nothing was sent.')
+    }
+    $config = $Context['Config']
+    $status = @{}
+    if ($Result -is [System.Collections.IDictionary] -and $Result.Contains('Status') -and $null -ne $Result['Status']) {
+        foreach ($key in $Result['Status'].Keys) { $status[$key] = $Result['Status'][$key] }
+    }
+
+    $max = Get-SyncoraSnapshotEventLimit -Session (Get-SyncoraValue -Map $Context -Name 'Session')
+    $limited = Limit-SyncoraSnapshotEvent -Snapshot $snapshot -MaxEvents $max
+    $toSend = $limited.Snapshot
+    if ($limited.Capped) {
+        Write-SyncoraLog -Event 'snapshot.capped' -Level 'warn' -Data @{ code = 'SNAPSHOT_CAPPED'; events = $limited.Events; maxSnapshotEvents = $max; complete = $false }
+    }
+    $complete = [bool]$toSend['complete']
+    $status['complete'] = $complete
+
+    $serverHost = Get-SyncoraServerHost -Config $config
+    if (-not (Test-SyncoraShouldProcess -Context $Context -Target $serverHost -Action 'Send the calendar snapshot')) {
+        Write-SyncoraLog -Event 'snapshot.skipped' -Level 'info' -Data @{ code = 'WHATIF'; events = @($toSend['events']).Count }
+        return $Result
+    }
+
+    $body = ConvertTo-SyncoraSnapshotJson -Snapshot $toSend
+    $key = Get-SyncoraIdempotencyKey -Context $Context
+    $sent = Send-SyncoraSnapshot -Config $config -Token $token -Body $body -IdempotencyKey $key -Context $Context
+    $body = $null
+    $status['attempts'] = $sent.Attempts
+    $Context['SendResult'] = $sent
+
+    switch ($sent.Outcome) {
+        'accepted' {
+            $data = Get-SyncoraJsonProperty -Object $sent.Body -Path 'data'
+            $fields = @{ httpStatus = $sent.Status; attempts = $sent.Attempts; durationMs = $sent.DurationMs; complete = $complete; idempotencyKey = $key }
+            $word = Get-SyncoraJsonProperty -Object $data -Path 'status'
+            if ($word -is [string] -and $word -cmatch '^[a-z][a-z0-9_]{0,31}$') { $fields['status'] = $word } else { $fields['status'] = 'unknown' }
+            foreach ($name in @('received', 'added', 'updated', 'deleted', 'unchanged')) {
+                $value = Get-SyncoraJsonProperty -Object $data -Path $name
+                if (Test-SyncoraNumber -Value $value) { $fields[$name] = [long]$value }
+            }
+            $id = Get-SyncoraJsonProperty -Object $data -Path 'id'
+            if ($id -is [string] -and $id -match $script:SyncoraGuidPattern) { $fields['snapshotId'] = $id }
+            $job = Get-SyncoraJsonProperty -Object $data -Path 'pushJobId'
+            $fields['pushQueued'] = ($job -is [string] -and [bool]$job)
+            if ($fields['pushQueued'] -and $job -match $script:SyncoraGuidPattern) { $fields['pushJobId'] = $job }
+            Write-SyncoraLog -Event 'snapshot.sent' -Level 'info' -Data $fields
+            foreach ($name in @('status', 'received', 'added', 'updated', 'deleted', 'unchanged', 'pushQueued', 'snapshotId')) {
+                if ($fields.Contains($name)) { $status[$name] = $fields[$name] }
+            }
+            if (-not $complete) {
+                Write-SyncoraTokenMessage -Context $Context -Message 'The snapshot was sent as incomplete (a calendar was missing or unreadable, or there were too many events): updates were applied, nothing was deleted. See the log.'
+                return @{ ExitCode = $SyncoraExit.Partial; Code = 'SNAPSHOT_PARTIAL'; Status = $status }
+            }
+            return @{ ExitCode = $SyncoraExit.Success; Code = 'OK'; Status = $status }
+        }
+        'unauthorized' {
+            # The token was valid a moment ago (the session call): revoked or
+            # expired during the run. Never a prompt here; the file is kept.
+            Write-SyncoraLog -Event 'token.rejected' -Level 'warn' -Data @{ code = 'TOKEN_REJECTED'; httpStatus = $sent.Status; attempts = $sent.Attempts }
+            Write-SyncoraTokenMessage -Context $Context -Message ('The server stopped accepting the token while the snapshot was sent (revoked or expired); nothing was applied. Run Invoke-SyncoraSync.ps1 -SetToken with a token from ' + (Get-SyncoraTokenUrl -Config $config) + '.')
+            $status['state'] = 'token_required'
+            $status['httpStatus'] = $sent.Status
+            return @{ ExitCode = $SyncoraExit.TokenInvalid; Code = 'TOKEN_REJECTED'; Status = $status }
+        }
+        'unreachable' {
+            $data = @{ code = 'SERVER_UNREACHABLE'; attempts = $sent.Attempts; durationMs = $sent.DurationMs; serverHost = $serverHost }
+            $what = 'a network error'
+            if ($sent.NetworkError) { $data['serverCode'] = $sent.NetworkError }
+            else {
+                $data['httpStatus'] = $sent.Status
+                $what = ('HTTP {0}' -f $sent.Status)
+            }
+            Write-SyncoraLog -Event 'snapshot.unreachable' -Level 'error' -Data $data
+            Write-SyncoraTokenMessage -Context $Context -Message ('The Syncora server {0} could not take the snapshot after {1} attempt(s) ({2}). Nothing is lost: the next run sends a new snapshot.' -f $serverHost, $sent.Attempts, $what)
+            if (-not $sent.NetworkError) { $status['httpStatus'] = $sent.Status }
+            return @{ ExitCode = $SyncoraExit.ServerUnreachable; Code = 'SERVER_UNREACHABLE'; Status = $status }
+        }
+    }
+
+    $server = Get-SyncoraServerErrorInfo -Body $sent.Body
+    $code = 'SNAPSHOT_REFUSED'
+    $serverSuffix = ''
+    if ($server.Code) { $serverSuffix = ', ' + $server.Code }
+    $message = ('The server refused the snapshot (HTTP {0}{1}); it was not applied and is not retried. Update the connector, or tell your Syncora administrator.' -f $sent.Status, $serverSuffix)
+    switch ($sent.Outcome) {
+        'forbidden' {
+            $code = 'TOKEN_FORBIDDEN'
+            $message = ('The server refused the token for this source (HTTP 403): it needs calendar:write, which the contributor and organization admin roles carry. Make a new token at {0}.' -f (Get-SyncoraTokenUrl -Config $config))
+        }
+        'not_found' {
+            $code = 'SOURCE_NOT_FOUND'
+            $message = 'The server does not know the configured sourceId, or it belongs to another user (HTTP 404). Check sourceId in the configuration against Sources in the Syncora web app.'
+        }
+        'too_large' {
+            $code = 'SNAPSHOT_TOO_LARGE'
+            $message = 'The snapshot is larger than the server accepts (HTTP 413). Narrow window.pastDays/futureDays or outlook.calendars, or lower limits.maxEvents.'
+        }
+    }
+    $data = @{ code = $code; httpStatus = $sent.Status; attempts = $sent.Attempts }
+    if ($server.Code) { $data['serverCode'] = $server.Code }
+    if ($null -ne $server.Issues) { $data['issues'] = $server.Issues }
+    Write-SyncoraLog -Event 'snapshot.refused' -Level 'error' -Data $data
+    Write-SyncoraTokenMessage -Context $Context -Message $message
+    $status['httpStatus'] = $sent.Status
+    if ($server.Code) { $status['serverCode'] = $server.Code }
+    return @{ ExitCode = $SyncoraExit.SnapshotRefused; Code = $code; Status = $status }
 }
 
 function Invoke-SyncoraSnapshotBuild {
@@ -320,6 +442,7 @@ function Invoke-SyncoraMain {
     $mutex = $null
     $statusFields = @{}
     $interactive = $false
+    $context = $null
 
     try {
         $interactive = Test-SyncoraInteractive -NonInteractive:$NonInteractive
@@ -427,6 +550,15 @@ function Invoke-SyncoraMain {
             foreach ($key in $statusFields.Keys) {
                 if (-not $run.Contains($key)) { $run[$key] = $statusFields[$key] }
             }
+            # The token's expiry, also when a later step threw (Outlook, a bug).
+            $tokenStatus = Get-SyncoraValue -Map $context -Name 'TokenStatus'
+            if ($tokenStatus -is [System.Collections.IDictionary]) {
+                foreach ($key in $tokenStatus.Keys) {
+                    if (-not $run.Contains($key)) { $run[$key] = $tokenStatus[$key] }
+                }
+            }
+            $nextStep = Get-SyncoraNextStep -ExitCode $exitCode -Code $code
+            if ($null -ne $nextStep -and -not $run.Contains('nextStep')) { $run['nextStep'] = $nextStep }
             $null = Write-SyncoraStatus -Path (Get-SyncoraStatusPath) -Run $run
         }
         catch {

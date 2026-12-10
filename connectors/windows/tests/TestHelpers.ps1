@@ -215,3 +215,97 @@ function Get-SyncoraTestFileText {
     }
     return , $texts.ToArray()
 }
+
+function Start-SyncoraTestHttpServer {
+    <#
+    A minimal HTTP/1.1 server on a loopback port, in a runspace. -Routes maps
+    a path (without the query) to a canned response ("HTTP/1.1 200 OK`r`n
+    headers`r`n`r`nbody"), or to a synchronized Queue of them: one per
+    request, the last one repeated. It records each request (Method, Path,
+    Headers with lower-case names, Body) in .Received. Returns the server
+    (Base, Port, Received); stop it with Stop-SyncoraTestHttpServer.
+    #>
+    param([Parameter(Mandatory = $true)][hashtable]$Routes)
+
+    $listener = New-Object System.Net.Sockets.TcpListener -ArgumentList ([Net.IPAddress]::Loopback), 0
+    $listener.Start()
+    $received = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
+    $runspace = [runspacefactory]::CreateRunspace()
+    $runspace.Open()
+    $shell = [powershell]::Create()
+    $shell.Runspace = $runspace
+    [void]$shell.AddScript({
+            param($Listener, $Routes, $Received)
+            while ($true) {
+                try { $client = $Listener.AcceptTcpClient() } catch { break }
+                try {
+                    $stream = $client.GetStream()
+                    $reader = New-Object System.IO.StreamReader -ArgumentList $stream, ([Text.Encoding]::ASCII)
+                    $requestLine = $reader.ReadLine()
+                    $headers = @{}
+                    while ($true) {
+                        $line = $reader.ReadLine()
+                        if ([string]::IsNullOrEmpty($line)) { break }
+                        $i = $line.IndexOf(':')
+                        if ($i -gt 0) { $headers[$line.Substring(0, $i).Trim().ToLowerInvariant()] = $line.Substring($i + 1).Trim() }
+                    }
+                    $body = ''
+                    if ($headers.ContainsKey('content-length')) {
+                        $buffer = New-Object char[] ([int]$headers['content-length'])
+                        $read = 0
+                        while ($read -lt $buffer.Length) { $n = $reader.Read($buffer, $read, $buffer.Length - $read); if ($n -le 0) { break }; $read += $n }
+                        $body = New-Object string -ArgumentList $buffer, 0, $read
+                    }
+                    $parts = $requestLine.Split(' ')
+                    [void]$Received.Add(@{ Method = $parts[0]; Path = $parts[1]; Headers = $headers; Body = $body })
+                    $entry = $Routes[$parts[1].Split('?')[0]]
+                    $response = $entry
+                    if ($entry -is [System.Collections.Queue]) {
+                        if ($entry.Count -gt 1) { $response = $entry.Dequeue() } else { $response = $entry.Peek() }
+                    }
+                    if ($null -eq $response) { $response = "HTTP/1.1 404 Not Found`r`n`r`n" }
+                    $split = $response.IndexOf("`r`n`r`n")
+                    $content = $response.Substring($split + 4)
+                    $head = $response.Substring(0, $split) + "`r`nContent-Length: " + [Text.Encoding]::UTF8.GetByteCount($content) + "`r`nConnection: close`r`n`r`n"
+                    $bytes = [Text.Encoding]::UTF8.GetBytes($head + $content)
+                    $stream.Write($bytes, 0, $bytes.Length)
+                    $stream.Flush()
+                }
+                catch { $null = $_ }
+                finally { $client.Close() }
+            }
+        }).AddArgument($listener).AddArgument($Routes).AddArgument($received)
+    $handle = $shell.BeginInvoke()
+    $server = @{
+        Listener          = $listener
+        Port              = $listener.LocalEndpoint.Port
+        Base              = ('http://127.0.0.1:{0}' -f $listener.LocalEndpoint.Port)
+        Received          = $received
+        Routes            = $Routes
+        Shell             = $shell
+        Runspace          = $runspace
+        Handle            = $handle
+        SavedNoProxy      = $env:NO_PROXY
+        SavedNoProxyLower = $env:no_proxy
+    }
+    $env:NO_PROXY = '127.0.0.1,localhost'
+    $env:no_proxy = '127.0.0.1,localhost'
+    return $server
+}
+
+function New-SyncoraTestResponseQueue {
+    # A synchronized queue of canned responses for Start-SyncoraTestHttpServer.
+    param([string[]]$Responses)
+    $queue = [System.Collections.Queue]::Synchronized((New-Object System.Collections.Queue))
+    foreach ($r in $Responses) { $queue.Enqueue($r) }
+    return , $queue
+}
+
+function Stop-SyncoraTestHttpServer {
+    param($Server)
+    if ($null -eq $Server) { return }
+    $env:NO_PROXY = $Server.SavedNoProxy
+    $env:no_proxy = $Server.SavedNoProxyLower
+    try { $Server.Listener.Stop() } catch { $null = $_ }
+    try { $Server.Shell.Stop(); $Server.Shell.Dispose(); $Server.Runspace.Dispose() } catch { $null = $_ }
+}

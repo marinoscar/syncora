@@ -40,7 +40,7 @@ function Get-SyncoraExitMeaning {
         3 { return 'Token missing, invalid, revoked or expired' }
         4 { return 'Outlook unavailable (not installed, New Outlook, no profile, COM failure)' }
         5 { return 'Server unreachable after retries (network, 5xx, 429)' }
-        6 { return 'Snapshot refused by the server (4xx validation)' }
+        6 { return 'Refused by the server (403, 404, 413, 400 or another 4xx); not retried' }
         7 { return 'Another run is in progress' }
         8 { return 'Partial: the snapshot was sent as incomplete (nothing is deleted server-side)' }
         default { return ('Unknown exit code {0}' -f $Code) }

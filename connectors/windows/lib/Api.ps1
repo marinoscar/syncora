@@ -413,6 +413,7 @@ function ConvertFrom-SyncoraRetryAfter {
     from -NowUtc (never negative), or $null when it is absent or unreadable.
     #>
     [CmdletBinding()]
+    [OutputType([double])]
     param([AllowNull()][AllowEmptyString()][string]$Value, [DateTime]$NowUtc = [DateTime]::UtcNow)
 
     if (-not $Value) { return $null }
@@ -499,8 +500,19 @@ function Get-SyncoraServerErrorInfo {
         if ($value -is [string] -and $value -cmatch '^[A-Z][A-Z0-9_]{0,63}$') { $code = $value; break }
     }
     $issues = $null
-    foreach ($path in @('issues', 'details.issues', 'error.issues')) {
-        $value = Get-SyncoraJsonProperty -Object $Body -Path $path
+    foreach ($parentPath in @('', 'details', 'error')) {
+        # Read off the parent: a function returning an array unrolls it.
+        $parent = $Body
+        if ($parentPath) { $parent = Get-SyncoraJsonProperty -Object $Body -Path $parentPath }
+        if ($null -eq $parent -or $parent -is [string]) { continue }
+        $value = $null
+        if ($parent -is [System.Collections.IDictionary]) {
+            if ($parent.Contains('issues')) { $value = $parent['issues'] }
+        }
+        else {
+            $property = $parent.PSObject.Properties['issues']
+            if ($null -ne $property) { $value = $property.Value }
+        }
         if ($null -ne $value -and $value -isnot [string] -and $value -is [System.Collections.IEnumerable]) { $issues = @($value).Count; break }
     }
     return @{ Code = $code; Issues = $issues }

@@ -458,7 +458,7 @@ function Get-SyncoraServerWindow {
     return @{ Start = $start; End = $end }
 }
 
-function Get-SyncoraMaxSnapshotEvents {
+function Get-SyncoraSnapshotEventLimit {
     <#
     .SYNOPSIS
     The most events one snapshot may hold: the session call's
