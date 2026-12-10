@@ -457,3 +457,51 @@ function Get-SyncoraServerWindow {
     if ($end -le $start -or ($end - $start).TotalDays -gt $script:SyncoraMaxWindowDays) { return $null }
     return @{ Start = $start; End = $end }
 }
+
+function Get-SyncoraSnapshotEventLimit {
+    <#
+    .SYNOPSIS
+    The most events one snapshot may hold: the session call's
+    server.maxSnapshotEvents (issue #25) when it is a positive whole number,
+    else the contract's 3000.
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param([AllowNull()] $Session)
+
+    $value = Get-SyncoraJsonProperty -Object $Session -Path 'server.maxSnapshotEvents'
+    if (Test-SyncoraNumber -Value $value) {
+        $d = [double]$value
+        if ($d -ge 1 -and [Math]::Floor($d) -eq $d) { return [int][Math]::Min($d, [double][int]::MaxValue) }
+    }
+    return $script:SyncoraMaxSnapshotEvents
+}
+
+function Limit-SyncoraSnapshotEvent {
+    <#
+    .SYNOPSIS
+    Caps a snapshot at -MaxEvents events before it is sent. A capped snapshot
+    keeps the first -MaxEvents events and is marked complete = false, so the
+    server never deletes an event because it was cut off here: never a
+    silently truncated "complete" snapshot.
+
+    .OUTPUTS
+    @{ Snapshot (the input when not capped, else a copy); Capped; Events (the
+    count before the cap) }.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param([Parameter(Mandatory = $true)] $Snapshot, [Parameter(Mandatory = $true)][int]$MaxEvents)
+
+    $events = @($Snapshot['events'])
+    if ($MaxEvents -lt 1 -or $events.Count -le $MaxEvents) {
+        return @{ Snapshot = $Snapshot; Capped = $false; Events = $events.Count }
+    }
+    $copy = [ordered]@{}
+    foreach ($key in $Snapshot.Keys) { $copy[$key] = $Snapshot[$key] }
+    $kept = New-Object System.Collections.ArrayList
+    for ($i = 0; $i -lt $MaxEvents; $i++) { [void]$kept.Add($events[$i]) }
+    $copy['events'] = $kept.ToArray()
+    $copy['complete'] = $false
+    return @{ Snapshot = $copy; Capped = $true; Events = $events.Count }
+}

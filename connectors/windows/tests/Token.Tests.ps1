@@ -134,6 +134,8 @@ Describe 'The start-up flow (sync mode, in process)' {
             $script:Seen = @{ Token = $Context['Token']; Session = $Context['Session'] }
             @{ ExitCode = 0; Code = 'OK'; Status = @{ events = 0 } }
         }
+        # Sending is Send.Tests.ps1's subject.
+        Mock Invoke-SyncoraSnapshotSend { $Result }
     }
 
     It 'a valid saved token: no prompt, the session is on the context, the expiry in status' {
@@ -415,6 +417,7 @@ Describe 'Privacy of the token' {
         Mock Read-SyncoraTokenInput { ConvertTo-SyncoraSecureString -Text ([string]$script:Inputs.Dequeue()) }
         Mock Test-SyncoraInteractive { $true }
         Mock Invoke-SyncoraSnapshotBuild { @{ ExitCode = 0; Code = 'OK'; Status = @{} } }
+        Mock Invoke-SyncoraSnapshotSend { $Result }
     }
 
     It 'no marker token in a log, status, standard output or standard error (<Name>)' -TestCases @(
@@ -589,13 +592,8 @@ Describe 'window.fromServer' {
 
 Describe 'The HTTP layer (a local test server)' {
     BeforeAll {
-        # A minimal HTTP/1.1 server on a loopback port, in a runspace: one
-        # canned response per path; it records what it received.
-        $script:Listener = New-Object System.Net.Sockets.TcpListener -ArgumentList ([Net.IPAddress]::Loopback), 0
-        $script:Listener.Start()
-        $script:Port = $script:Listener.LocalEndpoint.Port
-        $script:Received = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
-        $script:Routes = @{
+        # One canned response per path (tests/TestHelpers.ps1); it records what it received.
+        $script:HttpServer = Start-SyncoraTestHttpServer -Routes @{
             '/ok'       = "HTTP/1.1 200 OK`r`nContent-Type: application/json; charset=utf-8`r`n`r`n{`"data`":{`"n`":1}}"
             '/denied'   = "HTTP/1.1 401 Unauthorized`r`nContent-Type: application/json`r`n`r`n{`"statusCode`":401,`"message`":`"Unauthorized`"}"
             '/busy'     = "HTTP/1.1 429 Too Many Requests`r`nRetry-After: 7`r`nContent-Type: application/json`r`n`r`n{`"statusCode`":429}"
@@ -603,61 +601,14 @@ Describe 'The HTTP layer (a local test server)' {
             '/redirect' = "HTTP/1.1 302 Found`r`nLocation: http://127.0.0.1:9/elsewhere`r`n`r`n"
             '/post'     = "HTTP/1.1 201 Created`r`nContent-Type: application/json`r`n`r`n{`"data`":{`"status`":`"applied`"}}"
         }
-        $script:Runspace = [runspacefactory]::CreateRunspace()
-        $script:Runspace.Open()
-        $script:HttpServer = [powershell]::Create()
-        $script:HttpServer.Runspace = $script:Runspace
-        [void]$script:HttpServer.AddScript({
-                param($Listener, $Routes, $Received)
-                while ($true) {
-                    try { $client = $Listener.AcceptTcpClient() } catch { break }
-                    try {
-                        $stream = $client.GetStream()
-                        $reader = New-Object System.IO.StreamReader -ArgumentList $stream, ([Text.Encoding]::ASCII)
-                        $requestLine = $reader.ReadLine()
-                        $headers = @{}
-                        while ($true) {
-                            $line = $reader.ReadLine()
-                            if ([string]::IsNullOrEmpty($line)) { break }
-                            $i = $line.IndexOf(':')
-                            if ($i -gt 0) { $headers[$line.Substring(0, $i).Trim().ToLowerInvariant()] = $line.Substring($i + 1).Trim() }
-                        }
-                        $body = ''
-                        if ($headers.ContainsKey('content-length')) {
-                            $buffer = New-Object char[] ([int]$headers['content-length'])
-                            $read = 0
-                            while ($read -lt $buffer.Length) { $n = $reader.Read($buffer, $read, $buffer.Length - $read); if ($n -le 0) { break }; $read += $n }
-                            $body = New-Object string -ArgumentList $buffer, 0, $read
-                        }
-                        $parts = $requestLine.Split(' ')
-                        [void]$Received.Add(@{ Method = $parts[0]; Path = $parts[1]; Headers = $headers; Body = $body })
-                        $response = $Routes[$parts[1].Split('?')[0]]
-                        if ($null -eq $response) { $response = "HTTP/1.1 404 Not Found`r`n`r`n" }
-                        $split = $response.IndexOf("`r`n`r`n")
-                        $content = $response.Substring($split + 4)
-                        $head = $response.Substring(0, $split) + "`r`nContent-Length: " + [Text.Encoding]::UTF8.GetByteCount($content) + "`r`nConnection: close`r`n`r`n"
-                        $bytes = [Text.Encoding]::UTF8.GetBytes($head + $content)
-                        $stream.Write($bytes, 0, $bytes.Length)
-                        $stream.Flush()
-                    }
-                    catch { $null = $_ }
-                    finally { $client.Close() }
-                }
-            }).AddArgument($script:Listener).AddArgument($script:Routes).AddArgument($script:Received)
-        $script:ServerHandle = $script:HttpServer.BeginInvoke()
-        $script:Base = 'http://127.0.0.1:{0}' -f $script:Port
-        $script:SavedNoProxy = $env:NO_PROXY
-        $script:SavedNoProxyLower = $env:no_proxy
-        $env:NO_PROXY = '127.0.0.1,localhost'
-        $env:no_proxy = '127.0.0.1,localhost'
+        $script:Port = $script:HttpServer.Port
+        $script:Base = $script:HttpServer.Base
+        $script:Received = $script:HttpServer.Received
         $script:SyncoraNetworkDenied = $false
     }
 
     AfterAll {
-        $env:NO_PROXY = $script:SavedNoProxy
-        $env:no_proxy = $script:SavedNoProxyLower
-        try { $script:Listener.Stop() } catch { $null = $_ }
-        try { $script:HttpServer.Stop(); $script:HttpServer.Dispose(); $script:Runspace.Dispose() } catch { $null = $_ }
+        Stop-SyncoraTestHttpServer -Server $script:HttpServer
     }
 
     BeforeEach {

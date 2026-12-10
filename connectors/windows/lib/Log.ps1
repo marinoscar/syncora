@@ -38,6 +38,11 @@ $script:SyncoraFieldKinds = @{
     invalid           = 'count'
     issues            = 'count'
     calendarIndex     = 'count'
+    # The snapshot request (issue #25): attempts made, the wait before a
+    # retry, the session's maxSnapshotEvents.
+    attempts          = 'count'
+    waitMs            = 'count'
+    maxSnapshotEvents = 'count'
     # Integers.
     httpStatus        = 'int'
     exitCode          = 'int'
@@ -45,6 +50,8 @@ $script:SyncoraFieldKinds = @{
     daysToExpiry      = 'int'
     # Booleans.
     complete          = 'bool'
+    # A push to Google was queued by the snapshot (the response's pushJobId).
+    pushQueued        = 'bool'
     # Lower-case words: status = applied, replayed ...; mode = sync, test ...
     status            = 'word'
     mode              = 'word'
@@ -54,8 +61,13 @@ $script:SyncoraFieldKinds = @{
     state             = 'word'
     # Where the scan window came from: server or local.
     windowSource      = 'word'
+    # What the person should do after a failed run: run_set_token,
+    # check_network, check_config, open_outlook, contact_admin ...
+    nextStep          = 'word'
     # Upper-case codes: CONFIG_INVALID, RUN_IN_PROGRESS ...
     code              = 'code'
+    # The server's error code (INVALID_SNAPSHOT, BAD_REQUEST ...), never its message.
+    serverCode        = 'code'
     # A .NET type name, never an exception message.
     errorType         = 'typeName'
     # Timestamps.
@@ -68,6 +80,9 @@ $script:SyncoraFieldKinds = @{
     sourceId          = 'guid'
     idempotencyKey    = 'guid'
     runId             = 'guid'
+    # The server's snapshot run and push job (UUIDs).
+    snapshotId        = 'guid'
+    pushJobId         = 'guid'
     # The server's host name only, never a URL with a path or query.
     serverHost        = 'host'
     # Versions.

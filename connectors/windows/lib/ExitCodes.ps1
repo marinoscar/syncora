@@ -40,11 +40,47 @@ function Get-SyncoraExitMeaning {
         3 { return 'Token missing, invalid, revoked or expired' }
         4 { return 'Outlook unavailable (not installed, New Outlook, no profile, COM failure)' }
         5 { return 'Server unreachable after retries (network, 5xx, 429)' }
-        6 { return 'Snapshot refused by the server (4xx validation)' }
+        6 { return 'Refused by the server (403, 404, 413, 400 or another 4xx); not retried' }
         7 { return 'Another run is in progress' }
         8 { return 'Partial: the snapshot was sent as incomplete (nothing is deleted server-side)' }
         default { return ('Unknown exit code {0}' -f $Code) }
     }
+}
+
+function Get-SyncoraNextStep {
+    <#
+    .SYNOPSIS
+    A short word for status.json's nextStep: what the person should do after
+    a run that did not succeed, or $null after a success.
+
+    .DESCRIPTION
+    see_log (1), check_config (2; 6 for an unknown source or a snapshot too
+    large; 8), run_set_token (3), open_outlook (4; use_classic_outlook for
+    New Outlook), check_network (5), contact_admin (6: the token lacks
+    calendar:write, or the server refused the snapshot), wait (7).
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory = $true)][int]$ExitCode, [AllowNull()][AllowEmptyString()][string]$Code = '')
+
+    switch ($ExitCode) {
+        0 { return $null }
+        1 { return 'see_log' }
+        2 { return 'check_config' }
+        3 { return 'run_set_token' }
+        4 {
+            if ($Code -eq 'NEW_OUTLOOK') { return 'use_classic_outlook' }
+            return 'open_outlook'
+        }
+        5 { return 'check_network' }
+        6 {
+            if (@('SOURCE_NOT_FOUND', 'SNAPSHOT_TOO_LARGE') -contains $Code) { return 'check_config' }
+            return 'contact_admin'
+        }
+        7 { return 'wait' }
+        8 { return 'check_config' }
+    }
+    return 'see_log'
 }
 
 function New-SyncoraError {
