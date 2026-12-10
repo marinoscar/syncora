@@ -18,8 +18,8 @@
 $script:SyncoraTaskPath = '\Syncora\'
 $script:SyncoraTaskName = 'Connector Sync'
 $script:SyncoraTaskFolderName = 'Syncora'
-# Never copied into the installed folder (development and spike only).
-$script:SyncoraPackageExclude = @('tests', 'tools', 'TestResults')
+# Never copied into the installed folder (development, spike, packaging and its output).
+$script:SyncoraPackageExclude = @('tests', 'tools', 'TestResults', 'build', 'dist')
 $script:SyncoraVersionPattern = '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'
 $script:SyncoraGuidInputPattern = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
 $script:SyncoraLaunchers = @('Conhost', 'Hidden')
@@ -186,7 +186,7 @@ function Register-SyncoraScheduledTask {
     $settings = New-ScheduledTaskSettingsSet -MultipleInstances $s.MultipleInstances -ExecutionTimeLimit ([Xml.XmlConvert]::ToTimeSpan($s.ExecutionTimeLimit)) -StartWhenAvailable:$s.StartWhenAvailable -AllowStartIfOnBatteries:$s.AllowStartIfOnBatteries -DontStopIfGoingOnBatteries:$s.DontStopIfGoingOnBatteries -Hidden:$s.Hidden
     $p = $Definition.Principal
     $principal = New-ScheduledTaskPrincipal -UserId $p.UserId -LogonType $p.LogonType -RunLevel $p.RunLevel
-    return (Register-ScheduledTask -TaskPath $Definition.TaskPath -TaskName $Definition.TaskName -Description $Definition.Description -Action $action -Trigger $triggers.ToArray() -Settings $settings -Principal $principal -Force -Confirm:$false)
+    return (Register-ScheduledTask -TaskPath $Definition.TaskPath -TaskName $Definition.TaskName -Description $Definition.Description -Action $action -Trigger $triggers.ToArray() -Settings $settings -Principal $principal -Force)
 }
 
 function Test-SyncoraScheduledTaskAvailable {
@@ -359,7 +359,7 @@ function Get-SyncoraPackageFile {
     <#
     .SYNOPSIS
     The files of the package to install, relative to its folder: everything
-    but tests/, tools/, TestResults/ and dot files at the top level.
+    but tests/, tools/, TestResults/, build/, dist/ and dot files at the top level.
     #>
     [CmdletBinding()]
     [OutputType([object[]])]

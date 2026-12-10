@@ -21,7 +21,6 @@
 .EXAMPLE
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\probe.ps1 -Candidate manual
 #>
-[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '', Justification = 'A fixed, non-secret test string that only checks DPAPI round trips.')]
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
@@ -106,9 +105,21 @@ finally {
 }
 
 # --- DPAPI -----------------------------------------------------------------
+function Get-SyncoraProbeHash([string]$Text) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return (($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text)) | ForEach-Object { $_.ToString('x2') }) -join '') }
+    finally { $sha.Dispose() }
+}
 $secretPath = Join-Path $root 'dpapi-test.txt'
+$markerPath = Join-Path $root 'dpapi-test.sha256'
 if ($Candidate -eq 'setup') {
-    'syncora-spike' | ConvertTo-SecureString -AsPlainText -Force | ConvertFrom-SecureString | Set-Content -Path $secretPath
+    # A random value, never a fixed string: only its SHA-256 is kept in clear,
+    # to check that a later run decrypts the same value.
+    $value = [guid]::NewGuid().ToString('N')
+    $secure = New-Object Security.SecureString
+    foreach ($c in $value.ToCharArray()) { $secure.AppendChar($c) }
+    $secure | ConvertFrom-SecureString | Set-Content -Path $secretPath
+    Set-Content -Path $markerPath -Value (Get-SyncoraProbeHash -Text $value)
 }
 try {
     if (-not (Test-Path $secretPath)) {
@@ -118,7 +129,7 @@ try {
     $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
     try { $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
     finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
-    $result.dpapiOk = ($plain -eq 'syncora-spike')
+    $result.dpapiOk = ((Get-SyncoraProbeHash -Text $plain) -eq (Get-Content $markerPath -Raw).Trim())
 }
 catch {
     $result.dpapiError = $_.Exception.GetType().FullName
