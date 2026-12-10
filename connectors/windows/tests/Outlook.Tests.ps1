@@ -3,6 +3,11 @@
 # filters, ids, the calendars, the limits, and the four "Outlook unavailable"
 # codes. Runs on any OS (no Outlook needed).
 
+BeforeDiscovery {
+    # -Skip is evaluated at discovery, before BeforeAll loads TestHelpers.ps1.
+    $IsWindowsLike = ($PSVersionTable.PSEdition -eq 'Desktop') -or ((Test-Path variable:IsWindows) -and $IsWindows)
+}
+
 BeforeAll {
     . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
     . (Join-Path $PSScriptRoot 'FakeOutlook.ps1')
