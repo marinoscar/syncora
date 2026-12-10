@@ -1,8 +1,9 @@
 # The entry point, end to end: each run is a new process of the same shell
 # (Windows PowerShell 5.1 or PowerShell 7), as Task Scheduler starts it.
 # Tests of the run's mechanics (log, status, configuration, mutex) use
-# -ResetToken, which needs neither Outlook nor the server; sync and -Test runs
-# read Outlook, which these machines do not have (exit 4).
+# -ResetToken, which needs neither Outlook nor the server; -Test runs read
+# Outlook, which these machines do not have (exit 4); a sync run without a
+# saved token stops before Outlook (exit 3).
 
 BeforeAll {
     . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
@@ -87,15 +88,27 @@ Describe 'A run (new process)' {
         $end[0].code | Should -BeIn @('OUTLOOK_NOT_INSTALLED', 'NEW_OUTLOOK')
     }
 
-    It 'a sync run without classic Outlook exits 4 and records the code' -Skip:$OutlookPresent {
+    It 'a headless sync run without a token exits 3 before reading Outlook, never prompting' {
         Write-SyncoraTestConfig -Path $envInfo.ConfigPath -Config (New-SyncoraTestConfig)
-        (Invoke-SyncoraTestProcess).ExitCode | Should -Be 4
+        $result = Invoke-SyncoraTestProcess
+        $result.ExitCode | Should -Be 3
+        $result.StdErr | Should -Match '-SetToken'
+        $result.StdErr | Should -Match 'https://syncora\.example\.test/settings/tokens'
         $lines = @(Get-SyncoraTestLogLine -Directory $envInfo.LogDir)
-        $code = @($lines | Where-Object { $_.event -eq 'outlook.unavailable' })[0].code
-        $code | Should -BeIn @('OUTLOOK_NOT_INSTALLED', 'NEW_OUTLOOK')
+        @($lines | Where-Object { $_.event -eq 'outlook.unavailable' }) | Should -BeNullOrEmpty
+        @($lines | Where-Object { $_.event -eq 'token.required' })[0].code | Should -Be 'TOKEN_REQUIRED'
         $status = Read-SyncoraStatus -Path $envInfo.StatusPath
-        $status.lastRun['exitCode'] | Should -Be 4
-        $status.lastRun['code'] | Should -Be $code
+        $status.lastRun['exitCode'] | Should -Be 3
+        $status.lastRun['code'] | Should -Be 'TOKEN_REQUIRED'
+        $status.lastRun['state'] | Should -Be 'token_required'
+    }
+
+    It '-SetToken in a headless run exits 3 without prompting' {
+        Write-SyncoraTestConfig -Path $envInfo.ConfigPath -Config (New-SyncoraTestConfig)
+        $result = Invoke-SyncoraTestProcess -Arguments @('-SetToken')
+        $result.ExitCode | Should -Be 3
+        $result.StdErr | Should -Match 'console'
+        (Read-SyncoraStatus -Path $envInfo.StatusPath).lastRun['state'] | Should -Be 'token_required'
     }
 
     It 'reads -ConfigPath and SYNCORA_CONFIG' {

@@ -74,6 +74,8 @@ try {
     . ([IO.Path]::Combine($PSScriptRoot, 'lib', 'Snapshot.ps1'))
     . ([IO.Path]::Combine($PSScriptRoot, 'lib', 'Outlook.ps1'))
     . ([IO.Path]::Combine($PSScriptRoot, 'lib', 'TestMode.ps1'))
+    . ([IO.Path]::Combine($PSScriptRoot, 'lib', 'Api.ps1'))
+    . ([IO.Path]::Combine($PSScriptRoot, 'lib', 'Token.ps1'))
 }
 catch {
     [Console]::Error.WriteLine('Syncora: the connector files are incomplete or damaged (lib folder). Reinstall the connector.')
@@ -129,14 +131,20 @@ function Invoke-SyncoraPipeline {
     THE PIPELINE SEAM. sync and test read Outlook and build the snapshot
     (E02.4, Invoke-SyncoraSnapshotBuild). test prints it (E02.5,
     Write-SyncoraTestOutput) and returns: the token (E02.6) and the API
-    (E02.7) belong to the sync branch only, after that return.
+    (E02.7) belong to the sync branch only, after that return. sync resolves
+    the token first (E02.6, Resolve-SyncoraToken), so a headless run without
+    one ends (exit 3) before Outlook is read. set_token and reset_token manage
+    the saved token (lib/Token.ps1).
 
     .PARAMETER Context
     Mode (sync, test, set_token, reset_token), Config, RunId, ConnectorVersion,
     Interactive, NonInteractive, Format, OutFile (a full path), Output (a
     List[string] the entry point prints), Quiet, Cmdlet (call
     $Context.Cmdlet.ShouldProcess(...) before any change when it is not $null);
-    optional Now and TimeZone (tests: the clock and the zone).
+    optional Now and TimeZone (tests: the clock and the zone). In sync mode
+    the token step adds Token (a SecureString: Get-SyncoraPlainToken at the
+    moment of a request), Session (the session call's data), TokenExpiry and
+    TokenStatus.
 
     .OUTPUTS
     @{ ExitCode = <int>; Code = <CODE>; Status = @{ whitelisted fields } }, or
@@ -153,9 +161,21 @@ function Invoke-SyncoraPipeline {
         return $built
     }
     if ($Context.Mode -eq 'sync') {
+        $refused = Resolve-SyncoraToken -Context $Context
+        if ($null -ne $refused) { return $refused }
         $built = Invoke-SyncoraSnapshotBuild -Context $Context
-        return (Invoke-SyncoraSnapshotSend -Context $Context -Result $built)
+        $result = Invoke-SyncoraSnapshotSend -Context $Context -Result $built
+        $tokenStatus = Get-SyncoraValue -Map $Context -Name 'TokenStatus'
+        if ($null -ne $tokenStatus -and $null -ne $result -and $result -is [System.Collections.IDictionary]) {
+            if (-not $result.Contains('Status') -or $null -eq $result['Status']) { $result['Status'] = @{} }
+            foreach ($key in $tokenStatus.Keys) {
+                if (-not $result['Status'].Contains($key)) { $result['Status'][$key] = $tokenStatus[$key] }
+            }
+        }
+        return $result
     }
+    if ($Context.Mode -eq 'set_token') { return (Invoke-SyncoraSetToken -Context $Context) }
+    if ($Context.Mode -eq 'reset_token') { return (Invoke-SyncoraResetToken -Context $Context) }
     Write-SyncoraLog -Event 'pipeline.not_implemented' -Level 'info' -Data @{ mode = $Context.Mode }
     return @{ ExitCode = $SyncoraExit.Success; Code = 'OK'; Status = @{} }
 }
@@ -172,7 +192,7 @@ function Invoke-SyncoraSnapshotSend {
     param([Parameter(Mandatory = $true)] $Context, [Parameter(Mandatory = $true)] $Result)
 
     Assert-SyncoraNetworkAllowed -Context $Context
-    # TODO(#25): read the token (#24), apply window.fromServer, send.
+    # TODO(#25): send $Context.Snapshot with $Context.Token (Get-SyncoraPlainToken at the request).
     return $Result
 }
 
@@ -202,9 +222,24 @@ function Invoke-SyncoraSnapshotBuild {
         $now = [DateTime]::SpecifyKind([DateTime]$Context.Now, [DateTimeKind]::Unspecified)
         $generatedAt = [TimeZoneInfo]::ConvertTimeToUtc($now, $zone)
     }
-    # TODO(#25): with window.fromServer, the server's window replaces this one
-    # in sync mode; test mode always uses pastDays/futureDays (and says so).
-    $window = Get-SyncoraScanWindow -Config $config -Now $now -TimeZone $zone
+    # With window.fromServer, the server's window (the session call) replaces
+    # pastDays/futureDays in sync mode; test mode always uses pastDays/futureDays (and says so).
+    $window = $null
+    if ($Context.Mode -eq 'sync' -and $config['window']['fromServer']) {
+        $window = Get-SyncoraServerWindow -Session (Get-SyncoraValue -Map $Context -Name 'Session')
+        if ($null -eq $window) {
+            Write-SyncoraLog -Event 'window.selected' -Level 'warn' -Data @{ windowSource = 'local'; code = 'SERVER_WINDOW_UNUSABLE' }
+        }
+        else {
+            Write-SyncoraLog -Event 'window.selected' -Level 'info' -Data @{ windowSource = 'server'; windowStart = $window.Start; windowEnd = $window.End }
+        }
+    }
+    if ($null -eq $window) {
+        $window = Get-SyncoraScanWindow -Config $config -Now $now -TimeZone $zone
+        if ($Context.Mode -eq 'sync' -and -not $config['window']['fromServer']) {
+            Write-SyncoraLog -Event 'window.selected' -Level 'info' -Data @{ windowSource = 'local'; windowStart = $window.Start; windowEnd = $window.End }
+        }
+    }
     $read = Read-SyncoraOutlook -Config $config -WindowStartUtc $window.Start -WindowEndUtc $window.End
 
     $snapshot = New-SyncoraSnapshot -Events $read.Events -WindowStart $window.Start -WindowEnd $window.End -Complete $read.Complete -ConnectorVersion $Context.ConnectorVersion -GeneratedAt $generatedAt

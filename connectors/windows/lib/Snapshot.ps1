@@ -414,7 +414,7 @@ function Get-SyncoraScanWindow {
     A midnight that does not exist (a zone that changes its clocks at
     midnight) moves to the first valid time after it. The window is clipped to
     400 days, which a daylight saving change could otherwise pass by an hour.
-    window.fromServer is applied when the snapshot is sent (#25).
+    With window.fromServer, a sync run uses Get-SyncoraServerWindow instead.
     #>
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -435,5 +435,25 @@ function Get-SyncoraScanWindow {
     $start = $bounds[0]
     $end = $bounds[1]
     if (($end - $start).TotalDays -gt $script:SyncoraMaxWindowDays) { $end = $start.AddDays($script:SyncoraMaxWindowDays) }
+    return @{ Start = $start; End = $end }
+}
+
+function Get-SyncoraServerWindow {
+    <#
+    .SYNOPSIS
+    The window the server asks for (the session call's source.window, issue
+    #24) as @{ Start; End } (DateTime, kind Utc), or $null when the session
+    has none or it is unusable (not dates, end not after start, more than 400
+    days): the caller then uses Get-SyncoraScanWindow.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param([AllowNull()] $Session)
+
+    if ($null -eq $Session) { return $null }
+    $start = ConvertTo-SyncoraUtcDateTime -Value (Get-SyncoraJsonProperty -Object $Session -Path 'source.window.start')
+    $end = ConvertTo-SyncoraUtcDateTime -Value (Get-SyncoraJsonProperty -Object $Session -Path 'source.window.end')
+    if ($null -eq $start -or $null -eq $end) { return $null }
+    if ($end -le $start -or ($end - $start).TotalDays -gt $script:SyncoraMaxWindowDays) { return $null }
     return @{ Start = $start; End = $end }
 }

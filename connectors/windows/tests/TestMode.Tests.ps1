@@ -335,6 +335,7 @@ Describe 'Test mode never uses the token or the network' {
     }
 
     It 'a sync run does reach the send step (the guard is what #25 calls)' {
+        Mock Resolve-SyncoraToken { $null }
         Write-SyncoraTestConfig -Path $envInfo.ConfigPath -Config (New-SyncoraTestConfig)
         Invoke-SyncoraMain -Quiet -NonInteractive | Should -Be 0
         Should -Invoke Invoke-SyncoraSnapshotSend -Times 1 -Exactly

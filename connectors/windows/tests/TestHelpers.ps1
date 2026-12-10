@@ -24,6 +24,8 @@ $PrivacyMarkers = @('SUBJECT-MARKER-7f3a', 'LOCATION-MARKER-9c2e', 'pat_TOKENMAR
 . ([IO.Path]::Combine($ConnectorRoot, 'lib', 'Snapshot.ps1'))
 . ([IO.Path]::Combine($ConnectorRoot, 'lib', 'Outlook.ps1'))
 . ([IO.Path]::Combine($ConnectorRoot, 'lib', 'TestMode.ps1'))
+. ([IO.Path]::Combine($ConnectorRoot, 'lib', 'Api.ps1'))
+. ([IO.Path]::Combine($ConnectorRoot, 'lib', 'Token.ps1'))
 
 # The contract's JSON Schema and the validators available here: PowerShell
 # 7.4+ (Test-Json, draft 2020-12), and Node with ajv when the repository's

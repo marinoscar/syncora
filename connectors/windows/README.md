@@ -2,7 +2,7 @@
 
 The Windows PowerShell connector reads selected events from Classic Outlook Desktop, applies the privacy policy on this machine and submits a bounded snapshot to a Syncora server (epic E02, #18). It runs on Windows PowerShell 5.1 (inbox) and PowerShell 7, with no third-party module at run time.
 
-**Status: foundation (E02.3, #21), the Outlook reader (E02.4, #22) and test mode (E02.5, #23).** The entry point loads and validates the configuration, logs, records its status and guards against a second run. In sync and test modes it reads Classic Outlook over the window, applies the privacy policy and builds and validates the snapshot; `-Test` prints it (see "Test mode"). It does not send it yet (#25). The user guide (install, schedule, token) comes with E02.9.
+**Status: foundation (E02.3, #21), the Outlook reader (E02.4, #22), test mode (E02.5, #23) and the token (E02.6, #24).** The entry point loads and validates the configuration, logs, records its status and guards against a second run. A sync run first checks the saved personal access token with the server (see "Token"), then reads Classic Outlook over the window, applies the privacy policy and builds and validates the snapshot; `-Test` prints it (see "Test mode"). It does not send it yet (#25). The user guide (install, schedule, token) comes with E02.9.
 
 ## Files
 
@@ -16,6 +16,8 @@ The Windows PowerShell connector reads selected events from Classic Outlook Desk
 | `lib/Privacy.ps1` | The privacy policy and filters (pure functions; ports of the server's `sanitizeLocation` and `sanitizeSubject`). |
 | `lib/Snapshot.ps1` | The scan window; building, validating and serialising the snapshot. |
 | `lib/TestMode.ps1` | `-Test` output (the table and the JSON, `-OutFile`) and `Assert-SyncoraNetworkAllowed`. |
+| `lib/Api.ps1` | The HTTP layer (`Invoke-SyncoraHttp`) and the session call (`Get-SyncoraSession`); the only file that makes a request. |
+| `lib/Token.ps1` | The personal access token: DPAPI storage, the start-up check, the prompt, `-SetToken`, `-ResetToken`. |
 | `lib/TimeZones.ps1` | Windows time zone ids to IANA names. |
 | `config.example.json` | A complete configuration with the defaults. |
 | `config.schema.json` | JSON Schema (draft 2020-12) for editors; it mirrors the validator (a test keeps them equal). |
@@ -79,6 +81,25 @@ Warnings      - window.fromServer is ignored in test mode; the window comes from
               - A real run uses the window the server asks for, when it gives one.
 ```
 
+## Token
+
+The connector signs in to Syncora with a **personal access token** (PAT, `pat_...`) that needs `calendar:write` (the contributor and organization admin roles carry it). Make one in the web app at `<server>/settings/tokens`.
+
+- **First run:** run the connector once in a console, as the Windows user the scheduled task will use: `.\Invoke-SyncoraSync.ps1 -SetToken` (or a normal run, which asks when there is no token). Paste the token at "Paste a personal access token from <server>/settings/tokens"; the input is masked. It must start with `pat_`, and the connector checks it with the server (`GET /api/connector/session`) before saving it. You have 3 attempts; then the run ends with exit 3. `-SetToken` prints the name of the user the token belongs to and its expiry date, then exits 0.
+- **Where it is stored:** `%LOCALAPPDATA%\Syncora\credential.xml`, encrypted with Windows DPAPI for the current user (`ConvertFrom-SecureString`). **Only this Windows user, on this machine, can decrypt it**: another account, an administrator reading the file, or a copy of the file on another machine gets nothing usable (DPAPI's keys come from the user's Windows sign-in; a password reset by an administrator also makes it unreadable, and the connector then asks again). The file's permissions are reduced to this user alone (inheritance removed). It holds the encrypted token, when it was saved, the server's host name and the token's last known expiry; never the token as text. The token is never written to `config.json`, an environment variable, a log, `status.json` or an error message.
+- **Each sync run** checks the token with the server before reading Outlook:
+  - accepted: the run goes on. When the token expires within `token.warnDaysBeforeExpiry` days (default 14; 0 turns the warning off), the log has `token.expiring` (warn), `status.json` has `tokenExpiresAt` and `daysToExpiry`, and an interactive run says so on the console.
+  - refused (HTTP 401: invalid, expired or revoked), missing, unreadable (`TOKEN_UNREADABLE`: a damaged file, or one encrypted for another user) or saved for another server (`TOKEN_SERVER_CHANGED`; it is never sent to a different server): an interactive run asks for a new one; a headless run never asks (see below).
+  - the server cannot be reached (network, HTTP 5xx or 429): the run ends with exit 5 (`SERVER_UNREACHABLE`) and **the token is kept**; the next run tries again.
+  - HTTP 403 (the token lacks `calendar:write`, `TOKEN_FORBIDDEN`) or 404 (unknown `sourceId`, `SOURCE_NOT_FOUND`): exit 6.
+- **A scheduled (headless) run without a valid token** never prompts: it writes `state: "token_required"` to `status.json`, logs `TOKEN_REQUIRED` (no token), `TOKEN_REJECTED` (refused) or `TOKEN_EXPIRED` (refused, and past its last known expiry), and exits 3 before Outlook is read. Run `-SetToken` in a console to fix it. "Interactive" means an interactive Windows session, no `-NonInteractive`, and standard input not redirected.
+- **Renewal:** make a new token in the web app before the old one expires, then run `-SetToken`; it replaces the saved one.
+- **Revocation:** revoke the token in the web app (`/settings/tokens`); the next run gets 401 and asks for a new one (headless: exit 3). Revoke it there too when this machine is lost or given away.
+- **`-ResetToken`** deletes the saved token (`-WhatIf` shows what it would do) and exits 0.
+- **Not on Linux or macOS:** PowerShell 7 there has no DPAPI, so the connector refuses to store a token (`TOKEN_STORE_UNSUPPORTED`).
+
+The connector sends requests through the system proxy (with your Windows credentials) unless `server.proxy` names one, uses TLS 1.2 or later, never follows a redirect (the token goes only to `server.url`), and identifies itself as `SyncoraConnector/<version> (PowerShell <version>)`.
+
 ## Configuration
 
 The file is `%APPDATA%\Syncora\config.json` unless `-ConfigPath` or the `SYNCORA_CONFIG` environment variable names another. Copy `config.example.json` there and edit it. Precedence: parameters, then environment (`SYNCORA_SERVER_URL`, `SYNCORA_SOURCE_ID`, `SYNCORA_LOG_LEVEL`), then the file, then the defaults.
@@ -92,7 +113,7 @@ The validator is strict: an unknown key is an error, and every error names the f
 | `server.retries` | 0-10 | 3 |
 | `server.proxy` | `http(s)://...` or `null` | `null` |
 | `sourceId` | a GUID | none |
-| `window.fromServer` | `true`/`false` | `true` |
+| `window.fromServer` | `true`/`false`: a sync run scans the window the server gives in the session call (`source.window`), falling back to `pastDays`/`futureDays` when it is unusable; test mode always uses `pastDays`/`futureDays` | `true` |
 | `window.pastDays` / `window.futureDays` | 0-365 / 1-365, together at most 400 | 7 / 60 |
 | `outlook.calendars` | 1-50 names; `"default"` is the default calendar | `["default"]` |
 | `outlook.includeAllDay` | `true`/`false` | `true` |
@@ -122,7 +143,7 @@ The connector reads **Classic Outlook for Windows** through COM (`Outlook.Applic
 - **Privacy, applied before an event leaves the reader:** subjects are omitted by default (`privacy.subject: send` is the opt-in; e-mail addresses are removed). A sent location has links, e-mail addresses, phone numbers and meeting codes removed (`stripLinksFromLocation`, the server's rules) or is only trimmed and clipped to 500 characters. Private events are availability only unless `privateEvents` is `applyPolicy`.
 - **Filters:** `excludeCategories` (exact names, ignoring case; commas and semicolons separate Outlook's list), `excludeSubjectPatterns` (.NET regular expressions, case-insensitive, 100 ms per match; a match that times out drops the event), `includeAllDay` and `includeAvailability` drop events entirely; they are counted (`filtered`), never logged. `unknown` availability counts as `busy` for `includeAvailability`.
 - **Complete:** `true` only when every calendar was found and read without error, no item had to be left out as unreadable, and the events kept did not pass `limits.maxEvents`. Otherwise the run exits 8 (`SNAPSHOT_INCOMPLETE`); the server never deletes on an incomplete snapshot.
-- **Window:** local midnight `window.pastDays` ago to local midnight `window.futureDays` ahead, sent as UTC; clipped to 400 days.
+- **Window:** with `window.fromServer` (the default), the window the server asks for in the session call; otherwise (and in test mode) local midnight `window.pastDays` ago to local midnight `window.futureDays` ahead, sent as UTC; clipped to 400 days. The log's `window.selected` says which (`windowSource`: `server` or `local`).
 - **Outlook unavailable (exit 4):** `NEW_OUTLOOK` (New Outlook switched on, or only New Outlook installed), `OUTLOOK_NOT_INSTALLED`, `NO_PROFILE` (the profile cannot be opened, or has no default store), `COM_ERROR` (anything else; the log holds the HResult and type only).
 - COM objects are released as soon as they are used. The connector never quits Outlook: it may be the person's open Outlook.
 
@@ -173,8 +194,9 @@ Rules for the source:
 
 - **The pipeline:** `Invoke-SyncoraPipeline -Context` in `Invoke-SyncoraSync.ps1` is the seam. The context holds `Mode` (`sync`, `test`, `set_token`, `reset_token`), `Config` (the validated ordered hashtable), `RunId`, `ConnectorVersion`, `Interactive`, `NonInteractive`, `Format`, `OutFile` and `Cmdlet` (call `$Context.Cmdlet.ShouldProcess(...)` before a change when it is not `$null`). It returns `@{ ExitCode = ...; Code = '...'; Status = @{ ...whitelisted fields... } }` or throws `New-SyncoraError`. The entry point logs `run.end` and writes `status.json` with the `Status` fields.
 - **The snapshot:** in sync and test modes the pipeline leaves the validated snapshot on `$Context.Snapshot` (an ordered hashtable; `ConvertTo-SyncoraSnapshotJson -Snapshot ... [-Pretty]` serialises it), and the reader's counts on `$Context.Read`. Test mode prints it (`Write-SyncoraTestOutput`) and returns; sync mode goes on to `Invoke-SyncoraSnapshotSend` (a stub until #25).
-- **Token and network (#24, #25):** read the token and call the API only from the sync branch, and call `Assert-SyncoraNetworkAllowed -Context $Context` before every request and before the token is read: it throws `NETWORK_IN_TEST_MODE` in test mode. `lib/Api.ps1` is the one file allowed to name a web cmdlet or an HTTP type (`tests/TestMode.Tests.ps1` checks it).
+- **Token (#24):** in sync mode `Resolve-SyncoraToken` runs before Outlook is read and leaves `$Context.Token` (a `SecureString`), `$Context.Session` (the session call's `data`: `user`, `credential`, `source` with `window` and `policy`, `server` with `maxSnapshotEvents`), `$Context.TokenExpiry` and `$Context.TokenStatus` (merged into the run's status). Turn the token into text only for the `Authorization` header, at the request: `'Bearer ' + (Get-SyncoraPlainToken -Token $Context.Token)`.
+- **Network (#25):** every request goes through `Invoke-SyncoraHttp -Method -Uri -Headers -Body -TimeoutSeconds -Proxy -Context` in `lib/Api.ps1`. It calls `Assert-SyncoraNetworkAllowed` first (it throws `NETWORK_IN_TEST_MODE` in test mode), never throws for an HTTP status or a network failure, and returns `@{ Status; Headers (lower-case names, for Retry-After); Body (parsed JSON or $null); NetworkError (NETWORK_TIMEOUT, NETWORK_DNS, NETWORK_CONNECT, NETWORK_TLS, NETWORK_PROXY, NETWORK_CLOSED, NETWORK_ERROR, or $null) }`. It logs `http.response` (debug) with the host, the status or code and the duration only. `lib/Api.ps1` is the one file allowed to name a web cmdlet or an HTTP type (`tests/TestMode.Tests.ps1` checks it). The tests fake it by mocking `Invoke-SyncoraHttp`; `tests/Token.Tests.ps1` also drives the real one against a loopback test server.
 - **Errors:** `throw (New-SyncoraError -Code 'SERVER_UNREACHABLE' -Exit $SyncoraExit.ServerUnreachable -Message '...')`. Any other exception ends the run with exit 1.
 - **Logging:** `Write-SyncoraLog -Event 'snapshot.sent' -Level info -Data @{ received = 10; httpStatus = 201 }`. A new field is added to `$script:SyncoraFieldKinds` in `lib/Log.ps1` with a test.
-- **Status:** the token fields (`tokenExpiresAt`, `daysToExpiry`) and counts are already whitelisted; return them in the pipeline's `Status`. `Read-SyncoraStatus` reads the file back (for `Get-SyncoraStatus.ps1`), and `Get-SyncoraExitMeaning` turns an exit code into its meaning.
+- **Status:** the token fields (`tokenExpiresAt`, `daysToExpiry`, `state`) and counts are whitelisted; return them in the pipeline's `Status`. `Read-SyncoraStatus` reads the file back (for `Get-SyncoraStatus.ps1`), and `Get-SyncoraExitMeaning` turns an exit code into its meaning.
 - **New files** go in `lib/` and are dot-sourced by the entry point next to the others.
