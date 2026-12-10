@@ -16,6 +16,10 @@ $PrivacyMarkers = @('SUBJECT-MARKER-7f3a', 'LOCATION-MARKER-9c2e', 'pat_TOKENMAR
 . ([IO.Path]::Combine($ConnectorRoot, 'lib', 'ExitCodes.ps1'))
 . ([IO.Path]::Combine($ConnectorRoot, 'lib', 'Log.ps1'))
 . ([IO.Path]::Combine($ConnectorRoot, 'lib', 'Config.ps1'))
+. ([IO.Path]::Combine($ConnectorRoot, 'lib', 'TimeZones.ps1'))
+. ([IO.Path]::Combine($ConnectorRoot, 'lib', 'Privacy.ps1'))
+. ([IO.Path]::Combine($ConnectorRoot, 'lib', 'Snapshot.ps1'))
+. ([IO.Path]::Combine($ConnectorRoot, 'lib', 'Outlook.ps1'))
 
 $script:SyncoraSavedEnvironment = $null
 $script:SyncoraTestEnvironmentNames = @('LOCALAPPDATA', 'APPDATA', 'SYNCORA_CONFIG', 'SYNCORA_SERVER_URL', 'SYNCORA_SOURCE_ID', 'SYNCORA_LOG_LEVEL')

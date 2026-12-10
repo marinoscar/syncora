@@ -160,8 +160,8 @@
             "send",
             "omit"
           ],
-          "default": "send",
-          "description": "Send the event subject, or omit it. The server's policy applies in addition."
+          "default": "omit",
+          "description": "omit (the default): no subject leaves this machine; the destination shows the source's generic title. send: the subject is sent, with e-mail addresses removed (opt-in, VISION section 4). The server's policy applies in addition."
         },
         "location": {
           "type": "string",
@@ -170,7 +170,7 @@
             "omit"
           ],
           "default": "omit",
-          "description": "Send the location, or omit it."
+          "description": "omit (the default) or send. A sent location has meeting links, e-mail addresses and phone numbers removed when stripLinksFromLocation is true."
         },
         "privateEvents": {
           "type": "string",
@@ -184,7 +184,7 @@
         "stripLinksFromLocation": {
           "type": "boolean",
           "default": true,
-          "description": "Remove links (meeting URLs) from a sent location."
+          "description": "Remove meeting links, e-mail addresses, phone numbers and meeting codes from a sent location (the server's sanitizeLocation rules). When false, the location is only trimmed and clipped to 500 characters."
         }
       },
       "description": "Applied on this machine before anything is sent."
@@ -203,7 +203,7 @@
             "maxLength": 255
           },
           "default": [],
-          "description": "Skip events with any of these Outlook categories."
+          "description": "Skip events with any of these Outlook categories (exact names, ignoring case). Skipped events are never sent and only counted."
         },
         "excludeSubjectPatterns": {
           "type": "array",
@@ -216,7 +216,7 @@
             "format": "regex"
           },
           "default": [],
-          "description": "Skip events whose subject matches any of these .NET regular expressions."
+          "description": "Skip events whose subject matches any of these .NET regular expressions (case-insensitive, 100 ms per match; a pattern that times out skips the event). Matched on this machine, also when privacy.subject is omit."
         }
       },
       "description": "Events to skip."

@@ -44,7 +44,7 @@ Describe 'Defaults' {
         @($d['outlook']['calendars']) | Should -Be @('default')
         $d['outlook']['includeAllDay'] | Should -BeTrue
         @($d['outlook']['includeAvailability']).Count | Should -Be 5
-        $d['privacy']['subject'] | Should -Be 'send'
+        $d['privacy']['subject'] | Should -Be 'omit'
         $d['privacy']['location'] | Should -Be 'omit'
         $d['privacy']['privateEvents'] | Should -Be 'availabilityOnly'
         $d['privacy']['stripLinksFromLocation'] | Should -BeTrue

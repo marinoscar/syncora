@@ -62,6 +62,10 @@ try {
     . ([IO.Path]::Combine($PSScriptRoot, 'lib', 'ExitCodes.ps1'))
     . ([IO.Path]::Combine($PSScriptRoot, 'lib', 'Log.ps1'))
     . ([IO.Path]::Combine($PSScriptRoot, 'lib', 'Config.ps1'))
+    . ([IO.Path]::Combine($PSScriptRoot, 'lib', 'TimeZones.ps1'))
+    . ([IO.Path]::Combine($PSScriptRoot, 'lib', 'Privacy.ps1'))
+    . ([IO.Path]::Combine($PSScriptRoot, 'lib', 'Snapshot.ps1'))
+    . ([IO.Path]::Combine($PSScriptRoot, 'lib', 'Outlook.ps1'))
 }
 catch {
     [Console]::Error.WriteLine('Syncora: the connector files are incomplete or damaged (lib folder). Reinstall the connector.')
@@ -114,8 +118,9 @@ function Exit-SyncoraSingleInstance {
 function Invoke-SyncoraPipeline {
     <#
     .SYNOPSIS
-    THE PIPELINE SEAM. Later issues fill it: token (E02.6), Outlook reader and
-    privacy policy (E02.4), test-mode output (E02.5), snapshot submission (E02.7).
+    THE PIPELINE SEAM. sync and test read Outlook and build the snapshot
+    (E02.4, Invoke-SyncoraSnapshotBuild); later issues add the token (E02.6),
+    test-mode output (E02.5) and snapshot submission (E02.7).
 
     .PARAMETER Context
     Mode (sync, test, set_token, reset_token), Config, RunId, ConnectorVersion,
@@ -130,8 +135,69 @@ function Invoke-SyncoraPipeline {
     [OutputType([hashtable])]
     param([Parameter(Mandatory = $true)] $Context)
 
+    if ($Context.Mode -eq 'sync' -or $Context.Mode -eq 'test') {
+        return (Invoke-SyncoraSnapshotBuild -Context $Context)
+    }
     Write-SyncoraLog -Event 'pipeline.not_implemented' -Level 'info' -Data @{ mode = $Context.Mode }
     return @{ ExitCode = $SyncoraExit.Success; Code = 'OK'; Status = @{} }
+}
+
+function Invoke-SyncoraSnapshotBuild {
+    <#
+    .SYNOPSIS
+    sync and test modes: reads Outlook over the window, applies the privacy
+    policy, builds and validates the snapshot and stores it on the context
+    ($Context.Snapshot) for the steps after it.
+
+    .OUTPUTS
+    Exit 0 (OK) for a complete snapshot, exit 8 (SNAPSHOT_INCOMPLETE) when a
+    calendar was missing or failed, an event was invalid or limits.maxEvents
+    was passed. Outlook unavailable throws exit 4; a snapshot that fails the
+    contract (a connector bug) throws SNAPSHOT_INVALID, exit 1.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param([Parameter(Mandatory = $true)] $Context)
+
+    $config = $Context.Config
+    # TODO(#25): with window.fromServer, the server's window replaces this one.
+    $window = Get-SyncoraScanWindow -Config $config
+    $read = Read-SyncoraOutlook -Config $config -WindowStartUtc $window.Start -WindowEndUtc $window.End
+
+    $snapshot = New-SyncoraSnapshot -Events $read.Events -WindowStart $window.Start -WindowEnd $window.End -Complete $read.Complete -ConnectorVersion $Context.ConnectorVersion
+    $issues = @(Test-SyncoraSnapshot -Snapshot $snapshot)
+    if ($issues.Count -gt 0) {
+        Write-SyncoraLog -Event 'snapshot.invalid' -Level 'error' -Data @{ code = 'SNAPSHOT_INVALID'; issues = $issues.Count }
+        throw (New-SyncoraError -Code 'SNAPSHOT_INVALID' -Exit $SyncoraExit.Unexpected -Message ("The snapshot built from Outlook does not match the contract (a connector bug); nothing was sent:`n  - " + ($issues -join "`n  - ")))
+    }
+    $Context.Snapshot = $snapshot
+
+    $counts = @{
+        events      = @($read.Events).Count
+        filtered    = $read.Filtered
+        duplicates  = $read.Duplicates
+        invalid     = $read.Invalid
+        calendars   = $read.CalendarsRead
+        complete    = [bool]$read.Complete
+        windowStart = $snapshot['window']['start']
+        windowEnd   = $snapshot['window']['end']
+    }
+    Write-SyncoraLog -Event 'snapshot.built' -Level 'info' -Data $counts
+
+    # TODO(#25): sync mode sends the snapshot here (test-mode output is #23).
+
+    $status = @{
+        events      = $counts.events
+        filtered    = $counts.filtered
+        calendars   = $counts.calendars
+        complete    = $counts.complete
+        windowStart = $counts.windowStart
+        windowEnd   = $counts.windowEnd
+    }
+    if (-not $read.Complete) {
+        return @{ ExitCode = $SyncoraExit.Partial; Code = 'SNAPSHOT_INCOMPLETE'; Status = $status }
+    }
+    return @{ ExitCode = $SyncoraExit.Success; Code = 'OK'; Status = $status }
 }
 
 function Write-SyncoraConsoleError {

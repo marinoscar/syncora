@@ -34,6 +34,10 @@ $script:SyncoraFieldKinds = @{
     durationMs        = 'count'
     retryAfterSeconds = 'count'
     files             = 'count'
+    duplicates        = 'count'
+    invalid           = 'count'
+    issues            = 'count'
+    calendarIndex     = 'count'
     # Integers.
     httpStatus        = 'int'
     exitCode          = 'int'
