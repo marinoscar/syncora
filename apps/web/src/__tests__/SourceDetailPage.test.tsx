@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { PlatformHostProvider } from '@marinoscar/platform-web/core';
 import { createTestPlatformHost, type TestApiRequest } from '@marinoscar/platform-web/testing';
 import type { EventDto, PushRunDto, SnapshotRunDto, SourceDto } from '@syncora/contract';
+import { REPO_SLUG } from '@app/shared';
 
 import { SourceDetailPage } from '../pages/SourceDetailPage';
 
@@ -114,16 +115,50 @@ describe('SourceDetailPage', () => {
     expect(within(preview).getByText(/Room 4/)).toBeInTheDocument();
     expect(screen.getByText('WINDOW_MISMATCH')).toBeInTheDocument();
     expect(screen.getByText('GOOGLE_REVOKED')).toBeInTheDocument();
+    expect(screen.getByText(`${window.location.origin}/api`)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Create a personal access token' })).toHaveAttribute('href', '/settings/tokens');
+    fireEvent.click(screen.getByRole('tab', { name: 'CLI and API' }));
     expect(screen.getByText(`syncora snapshot push --source ${ID} snapshot.json`)).toBeInTheDocument();
     expect(screen.getByText(/Authorization: Bearer pat_\.\.\./)).toBeInTheDocument();
     expect(screen.getByText(/Idempotency-Key/)).toBeInTheDocument();
-    expect(screen.getByText(`${window.location.origin}/api`)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Create a personal access token' })).toHaveAttribute('href', '/settings/tokens');
     // The events query names the source and an offset datetime window.
     const eventsRequest = host.requests.find((r) => r.path.startsWith('/events?'));
     const query = new URLSearchParams(eventsRequest!.path.split('?')[1]);
     expect(query.get('sourceId')).toBe(ID);
     expect(new Date(query.get('to')!).getTime() - new Date(query.get('from')!).getTime()).toBe(14 * 24 * 60 * 60 * 1000);
+  });
+
+  it('opens the Windows tab with the download, the filled-in install command and the guide', async () => {
+    const host = createTestPlatformHost({ permissions: ['calendar:read'], responses: responses() });
+    renderPage(host);
+    const tab = await screen.findByRole('tab', { name: 'Windows' });
+    expect(tab).toHaveAttribute('aria-selected', 'true');
+    const panel = screen.getByRole('tabpanel');
+    const command = `powershell -ExecutionPolicy Bypass -File .\\Install-SyncoraConnector.ps1 -ServerUrl ${window.location.origin} -SourceId ${ID}`;
+    expect(within(panel).getByText(command)).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Copy Install command (PowerShell, in the extracted folder)' })).toBeInTheDocument();
+    expect(within(panel).getByRole('link', { name: /Download the Windows connector/ })).toHaveAttribute(
+      'href',
+      `https://github.com/${REPO_SLUG}/releases/latest`,
+    );
+    expect(within(panel).getByRole('link', { name: 'Windows connector guide' })).toHaveAttribute(
+      'href',
+      `https://github.com/${REPO_SLUG}/blob/main/connectors/windows/README.md`,
+    );
+    expect(within(panel).getByText(/syncora-connector-windows-<version>\.zip/)).toBeInTheDocument();
+    // The CLI content is on its own tab.
+    expect(screen.queryByText(`syncora snapshot push --source ${ID} snapshot.json`)).not.toBeInTheDocument();
+  });
+
+  it('copies the install command', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const host = createTestPlatformHost({ permissions: ['calendar:read'], responses: responses() });
+    renderPage(host);
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy Install command (PowerShell, in the extracted folder)' }));
+    expect(writeText).toHaveBeenCalledWith(
+      `powershell -ExecutionPolicy Bypass -File .\\Install-SyncoraConnector.ps1 -ServerUrl ${window.location.origin} -SourceId ${ID}`,
+    );
   });
 
   it('keeps the policy read-only and hides the actions for a reader', async () => {

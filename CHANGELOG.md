@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
+### Added
+
+- **Web app: a Windows tab in Connector setup** (#27). A source's **Connector setup** card now has two tabs. **Windows** (the default) links to the latest connector release, notes the SHA-256 check, shows the install command with this server's address and the source id filled in, with a copy button, and links to the connector guide. **CLI and API** holds the `syncora snapshot push` and `curl` examples that were there before.
+- **Windows connector release** (#27). A tag `connector-v<version>` runs `.github/workflows/connector-release.yml`: it checks the tag against `connectors/windows/VERSION`, runs the Pester suite, builds `syncora-connector-windows-<version>.zip` (the scripts, `lib/`, the README and the configuration files; no tests or tools) and its `.sha256` file with `connectors/windows/build/New-ConnectorPackage.ps1`, and attaches both to a GitHub release. The scripts are Authenticode-signed when the `CONNECTOR_SIGNING_CERT` and `CONNECTOR_SIGNING_PASSWORD` secrets exist. A manual run is a dry run (a workflow artifact, no release); CI builds the package on every pull request.
+- **Docs:** the connector's user guide, rewritten (`connectors/windows/README.md`: quick start, test mode, every setting and privacy recipes, the token, running without a window by five methods, logs and status, exit codes, troubleshooting, upgrade and uninstall, security details, FAQ); `connectors/windows/CONTRIBUTING.md` for developers; `docs/connector-windows.md`, linked from the README and the deploy runbook ("Connect a Windows PC").
+
+### Windows connector
+
+- **Connector 0.1.0** (epic #18), the first release of the Windows PowerShell connector: the windowless-run decision and probe kit (#19); the session call and the published snapshot schema it uses (#20); configuration, content-free logs, `status.json` and the single-instance lock (#21); the Classic Outlook reader with the privacy policy applied on the PC (#22); test mode (#23); the DPAPI-stored personal access token (#24); sending with retries and idempotency (#25); install, the windowless scheduled task, status and uninstall (#26).
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
