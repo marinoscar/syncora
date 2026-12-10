@@ -208,7 +208,8 @@ Describe 'Errors in the pipeline (in process)' {
         $error1 = @(Get-SyncoraTestLogLine -Directory $envInfo.LogDir | Where-Object { $_.event -eq 'run.error' })
         $error1[0].errorType | Should -Be 'System.IO.IOException'
         $error1[0].code | Should -Be 'UNEXPECTED'
-        $error1[0].hresult | Should -BeOfType [long]
+        # ConvertFrom-Json gives [int] on 5.1 and [long] on 7: either is a number, never text
+        ($error1[0].hresult -is [int] -or $error1[0].hresult -is [long]) | Should -BeTrue
         (Get-SyncoraTestFileText -Directory $envInfo.Local) -join "`n" | Should -Not -Match 'disk is full'
     }
 
