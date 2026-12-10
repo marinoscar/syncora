@@ -1,0 +1,13 @@
+{
+  "$schema": "./config.schema.json",
+  "version": 1,
+  "server": { "url": "https://syncora.example.com", "timeoutSeconds": 60, "retries": 3, "proxy": null },
+  "sourceId": "00000000-0000-0000-0000-000000000000",
+  "window": { "fromServer": true, "pastDays": 7, "futureDays": 60 },
+  "outlook": { "calendars": ["default"], "includeAllDay": true, "includeAvailability": ["busy", "tentative", "out_of_office", "working_elsewhere", "free"] },
+  "privacy": { "subject": "send", "location": "omit", "privateEvents": "availabilityOnly", "stripLinksFromLocation": true },
+  "filters": { "excludeCategories": [], "excludeSubjectPatterns": [] },
+  "limits": { "maxEvents": 3000 },
+  "logging": { "level": "info", "directory": null, "retentionDays": 14, "maxFileMB": 10, "console": "auto" },
+  "token": { "warnDaysBeforeExpiry": 14 }
+}
