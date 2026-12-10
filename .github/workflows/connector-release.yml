@@ -1,0 +1,135 @@
+# Release of the Windows connector (E02.9, #27).
+#
+# A tag connector-v<version> (equal to connectors/windows/VERSION) runs the
+# Pester suite, builds syncora-connector-windows-<version>.zip and its .sha256
+# file with connectors/windows/build/New-ConnectorPackage.ps1, and attaches both
+# to a GitHub release for the tag. Run it by hand (workflow_dispatch) for a dry
+# run: the same steps, the files as a workflow artifact, no release.
+#
+# Optional Authenticode signing: when the repository secrets
+# CONNECTOR_SIGNING_CERT (a base64 PFX with a code-signing certificate) and
+# CONNECTOR_SIGNING_PASSWORD exist, every .ps1 in the ZIP is signed and
+# timestamped. Without them the scripts ship unsigned.
+#
+# Release:  echo 0.1.0 > connectors/windows/VERSION (in a PR), merge, then
+#           git tag connector-v0.1.0 && git push origin connector-v0.1.0
+name: Connector release
+
+on:
+  push:
+    tags: ['connector-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and release the Windows connector
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: connectors/windows
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Check the version
+        id: version
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content -Raw -LiteralPath VERSION).Trim()
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $tagVersion = $env:GITHUB_REF_NAME.Substring('connector-v'.Length)
+            if ($tagVersion -ne $version) {
+              Write-Output "::error::The tag $env:GITHUB_REF_NAME does not match connectors/windows/VERSION ($version). Tag connector-v$version, or change VERSION in a PR first."
+              exit 1
+            }
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Output "Connector version $version (ref $env:GITHUB_REF_NAME, $env:GITHUB_REF_TYPE)"
+
+      - name: Install Pester
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module -Name Pester -RequiredVersion 5.7.1 -Force -SkipPublisherCheck -Scope CurrentUser
+
+      - name: Pester (PowerShell 7)
+        run: ./tests/Invoke-Tests.ps1
+
+      - name: Build the package
+        id: package
+        env:
+          CONNECTOR_SIGNING_CERT: ${{ secrets.CONNECTOR_SIGNING_CERT }}
+          CONNECTOR_SIGNING_PASSWORD: ${{ secrets.CONNECTOR_SIGNING_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'connector-dist'
+          $arguments = @{ OutputDirectory = $out; ExpectedVersion = '${{ steps.version.outputs.version }}' }
+          $pfx = Join-Path $env:RUNNER_TEMP 'connector-signing.pfx'
+          if ($env:CONNECTOR_SIGNING_CERT) {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CONNECTOR_SIGNING_CERT))
+            $arguments.CertificatePath = $pfx
+            if ($env:CONNECTOR_SIGNING_PASSWORD) {
+              $arguments.CertificatePassword = ConvertTo-SecureString -String $env:CONNECTOR_SIGNING_PASSWORD -AsPlainText -Force
+            }
+            Write-Output 'Signing the scripts (CONNECTOR_SIGNING_CERT is set).'
+          }
+          else {
+            Write-Output 'CONNECTOR_SIGNING_CERT is not set: the scripts are not signed.'
+          }
+          try {
+            $result = & ./build/New-ConnectorPackage.ps1 @arguments
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          finally {
+            if (Test-Path -LiteralPath $pfx) { Remove-Item -LiteralPath $pfx -Force }
+          }
+          $result.Entries | ForEach-Object { Write-Output "  $_" }
+          Write-Output ("{0}  signed: {1}" -f $result.Sha256, $result.Signed)
+          "zip=$($result.ZipPath)" >> $env:GITHUB_OUTPUT
+          "sha=$($result.Sha256Path)" >> $env:GITHUB_OUTPUT
+          "signed=$($result.Signed)" >> $env:GITHUB_OUTPUT
+
+      - name: Upload the package (workflow artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: syncora-connector-windows-${{ steps.version.outputs.version }}
+          path: |
+            ${{ steps.package.outputs.zip }}
+            ${{ steps.package.outputs.sha }}
+          if-no-files-found: error
+
+      - name: Create the GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SIGNED: ${{ steps.package.outputs.signed }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $repo = $env:GITHUB_REPOSITORY
+          $zipName = "syncora-connector-windows-$env:VERSION.zip"
+          $signedText = 'The scripts are not Authenticode-signed; install with `-ExecutionPolicy Bypass` as the README shows.'
+          if ($env:SIGNED -eq 'True') { $signedText = 'Every script is Authenticode-signed and timestamped.' }
+          $notes = @(
+            "Syncora Windows connector $env:VERSION: reads selected Classic Outlook calendar events, applies your privacy settings on your PC and sends them to your Syncora server.",
+            '',
+            "**Install:** download ``$zipName``, check its SHA-256 against ``$zipName.sha256``, extract it and follow the [user guide](https://github.com/$repo/blob/$tag/connectors/windows/README.md#quick-start).",
+            '',
+            '```powershell',
+            "(Get-FileHash .\$zipName -Algorithm SHA256).Hash.ToLower()",
+            '```',
+            '',
+            $signedText
+          ) -join "`n"
+          $flags = @('--latest')
+          if ($env:VERSION.Contains('-')) { $flags = @('--prerelease', '--latest=false') }
+          gh release create $tag '${{ steps.package.outputs.zip }}' '${{ steps.package.outputs.sha }}' --repo $repo --title "Windows connector $env:VERSION" --notes $notes --verify-tag @flags
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

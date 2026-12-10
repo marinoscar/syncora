@@ -115,7 +115,15 @@ Never stop another app's container to free a port.
 
 ## 5. Point a connector at it
 
-The connector sends a snapshot of the calendar to the API. Until the Windows PowerShell connector ships (next epic), the CLI sends snapshot files. On the connector machine:
+The connector sends a snapshot of the calendar to the API.
+
+### Connect a Windows PC
+
+On the PC whose Classic Outlook you want to sync, install the Windows connector: in the web app open **Sources**, the source, and the **Windows** tab of **Connector setup**, which links to the download and shows the install command with this server and the source id filled in. Guide: [docs/connector-windows.md](../connector-windows.md).
+
+### Send snapshot files with the CLI
+
+Without the Windows connector (another OS, a test, a script), the CLI sends snapshot files; the Windows connector's `-Test -Format Json -OutFile` writes one. On the connector machine:
 
 ```bash
 export SYNCORA_SERVER_URL=https://syncora.marin.cr
@@ -183,6 +191,7 @@ Tools, scopes and Claude Code setup: [docs/mcp.md](../mcp.md).
 | `?status=scope_missing` after connecting | The consent screen lacks `calendar.app.created`, or you unticked it. Reconnect. |
 | `?status=no_refresh_token` | Remove Syncora under Google Account → Security → Third-party access, then connect again. |
 | A source shows **Stale** | No snapshot for `staleAfterHours` (default 24). Check the connector machine and run `syncora runs <id>`. |
+| The Windows connector does not send | On the PC, run `Get-SyncoraStatus.ps1` (its **Next step** line), then see [Troubleshooting](../../connectors/windows/README.md#troubleshooting). |
 | Pushes fail with `GOOGLE_AUTH` | The grant was revoked. The user got a notification; reconnect on the Google page. |
 | `syncora snapshot push` answers 401 | The token expired or was revoked. Create a new personal access token. |
 | An MCP client gets 503 | The MCP server is off (section 7). |

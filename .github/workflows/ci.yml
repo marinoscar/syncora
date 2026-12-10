@@ -121,3 +121,13 @@ jobs:
       - name: Pester (PowerShell 7)
         shell: pwsh
         run: ./tests/Invoke-Tests.ps1
+
+      # The release ZIP (.github/workflows/connector-release.yml), built on every
+      # PR so a packaging break shows before a tag; nothing is released here.
+      - name: Build the release package (no release)
+        shell: pwsh
+        run: |
+          $result = & ./build/New-ConnectorPackage.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'connector-dist')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $result.Entries | ForEach-Object { Write-Output "  $_" }
+          Write-Output ('{0}  {1}' -f $result.Sha256, $result.ZipPath)

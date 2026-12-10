@@ -1,6 +1,6 @@
 # Connector API
 
-What a connector (the `syncora` CLI today, the Windows PowerShell connector next) calls. Every route is under `/api`; successes are wrapped as `{ "data": ..., "meta": ... }`. A connector authenticates with a personal access token (PAT): `Authorization: Bearer pat_...`. The token needs `calendar:write`, which the contributor and organization admin roles carry.
+What a connector (the `syncora` CLI, or the [Windows connector](connector-windows.md)) calls. Every route is under `/api`; successes are wrapped as `{ "data": ..., "meta": ... }`. A connector authenticates with a personal access token (PAT): `Authorization: Bearer pat_...`. The token needs `calendar:write`, which the contributor and organization admin roles carry.
 
 Only ids, names, dates, counts and codes appear in responses, logs and errors. Event content never does.
 

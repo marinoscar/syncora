@@ -29,11 +29,15 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  Tab,
+  Tabs,
   TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import DownloadIcon from '@mui/icons-material/Download';
+import { REPO_URL } from '@app/shared';
 import { usePlatformHost } from '@marinoscar/platform-web/core';
 import {
   LOCATION_MODES,
@@ -441,17 +445,7 @@ export function SourceDetailPage() {
               </Link>
               .
             </Typography>
-            <CodeBlock label="With the Syncora CLI" code={`syncora snapshot push --source ${source.id} snapshot.json`} />
-            <CodeBlock
-              label="With curl"
-              code={[
-                `curl -X POST ${apiBase}/sources/${source.id}/snapshots \\`,
-                `  -H "Authorization: Bearer pat_..." \\`,
-                `  -H "Idempotency-Key: $(uuidgen)" \\`,
-                `  -H "Content-Type: application/json" \\`,
-                `  --data @snapshot.json`,
-              ].join('\n')}
-            />
+            <ConnectorSetupTabs sourceId={source.id} origin={window.location.origin} apiBase={apiBase} />
           </Stack>
         </Section>
       </Stack>
@@ -489,6 +483,62 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
         {children}
       </CardContent>
     </Card>
+  );
+}
+
+const WINDOWS_CONNECTOR_GUIDE = `${REPO_URL}/blob/main/connectors/windows/README.md`;
+const WINDOWS_CONNECTOR_RELEASES = `${REPO_URL}/releases/latest`;
+
+/** The connector setup's tabs: the Windows connector (the default) and the CLI or any HTTP client. */
+function ConnectorSetupTabs({ sourceId, origin, apiBase }: { sourceId: string; origin: string; apiBase: string }) {
+  const [tab, setTab] = useState<'windows' | 'cli'>('windows');
+  const installCommand = `powershell -ExecutionPolicy Bypass -File .\\Install-SyncoraConnector.ps1 -ServerUrl ${origin} -SourceId ${sourceId}`;
+  return (
+    <Box>
+      <Tabs value={tab} onChange={(_e, value: 'windows' | 'cli') => setTab(value)} aria-label="Connector" sx={{ borderBottom: 1, borderColor: 'divider' }}>
+        <Tab label="Windows" value="windows" id="connector-tab-windows" aria-controls="connector-panel-windows" />
+        <Tab label="CLI and API" value="cli" id="connector-tab-cli" aria-controls="connector-panel-cli" />
+      </Tabs>
+      {tab === 'windows' && (
+        <Stack spacing={1.5} sx={{ pt: 2 }} role="tabpanel" id="connector-panel-windows" aria-labelledby="connector-tab-windows">
+          <Typography variant="body2">
+            The Windows connector reads Classic Outlook on your PC, applies your privacy settings there and sends this source&apos;s events every hour, without
+            a window. It needs Windows 10 or 11, Classic Outlook and no administrator rights.
+          </Typography>
+          <Box>
+            <Button variant="contained" href={WINDOWS_CONNECTOR_RELEASES} target="_blank" rel="noopener noreferrer" startIcon={<DownloadIcon />}>
+              Download the Windows connector
+            </Button>
+          </Box>
+          <Typography variant="body2" color="text.secondary">
+            Download <code>syncora-connector-windows-&lt;version&gt;.zip</code> from the latest release and compare its SHA-256 with the{' '}
+            <code>.sha256</code> file beside it (<code>Get-FileHash .\syncora-connector-windows-*.zip</code>) before you extract it.
+          </Typography>
+          <CodeBlock label="Install command (PowerShell, in the extracted folder)" code={installCommand} />
+          <Typography variant="body2">
+            The installer asks for your personal access token, shows what would be sent, then schedules the connector.{' '}
+            <Link href={WINDOWS_CONNECTOR_GUIDE} target="_blank" rel="noopener noreferrer">
+              Windows connector guide
+            </Link>
+          </Typography>
+        </Stack>
+      )}
+      {tab === 'cli' && (
+        <Stack spacing={1.5} sx={{ pt: 2 }} role="tabpanel" id="connector-panel-cli" aria-labelledby="connector-tab-cli">
+          <CodeBlock label="With the Syncora CLI" code={`syncora snapshot push --source ${sourceId} snapshot.json`} />
+          <CodeBlock
+            label="With curl"
+            code={[
+              `curl -X POST ${apiBase}/sources/${sourceId}/snapshots \\`,
+              `  -H "Authorization: Bearer pat_..." \\`,
+              `  -H "Idempotency-Key: $(uuidgen)" \\`,
+              `  -H "Content-Type: application/json" \\`,
+              `  --data @snapshot.json`,
+            ].join('\n')}
+          />
+        </Stack>
+      )}
+    </Box>
   );
 }
 
