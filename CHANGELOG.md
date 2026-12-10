@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
+### Added
+
+- **Connector session call** (#20). `GET /api/connector/session?sourceId=<uuid>` (`calendar:write`; a session or a personal access token) tells a connector who it is, how long its token lives (`credential.expiresAt`, the token's own expiry; never the token), the window to scan now, the source's field policy and the server's limits and snapshot version. A source of another user answers 404.
+- **Published snapshot JSON Schema** (#20). `packages/contract/schema/snapshot.schema.json`, generated from the contract with `npm run schema --workspace=@syncora/contract`, with a test that fails when it is stale, and served without authentication at `GET /api/connector/snapshot.schema.json` for connectors that cannot import zod.
+- **Docs:** `docs/connector-api.md` (the session call, the schema, the snapshot request and the mapping of responses to the connector's exit codes).
+
 ## [0.1.2] - 2026-12-09
 
 ### Fixed

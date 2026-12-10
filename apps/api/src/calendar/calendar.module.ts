@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { UserCredentialsModule } from '@marinoscar/platform-api/credentials';
 
+import { ConnectorController } from './connector.controller';
+import { ConnectorService } from './connector.service';
 import { EventsController } from './events.controller';
 import { EventsService } from './events.service';
 import { GoogleController } from './google/google.controller';
@@ -22,9 +24,10 @@ import { CalendarRemoveSyncedHandler } from './sync/remove-synced.job';
  */
 @Module({
   imports: [UserCredentialsModule],
-  controllers: [SourcesController, SnapshotsController, EventsController, GoogleController],
+  controllers: [ConnectorController, SourcesController, SnapshotsController, EventsController, GoogleController],
   providers: [
     SourcesService,
+    ConnectorService,
     SnapshotsService,
     EventsService,
     StatusService,
