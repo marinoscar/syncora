@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { LOCATION_MODES, PRIVATE_MODES, SUBJECT_MODES } from './policy.js';
+import type { FieldPolicy } from './policy.js';
 import type { Availability } from './snapshot.js';
 
 /** The kinds of source Syncora accepts. One today. */
@@ -201,4 +202,20 @@ export interface StatusDto {
   google: GoogleConnectionDto;
   sources: SourceDto[];
   totals: { sources: number; activeSources: number; staleSources: number; events: number; pendingPushes: number };
+}
+
+/** `GET /api/connector/session?sourceId=<uuid>`. */
+export const connectorSessionQuerySchema = z.strictObject({ sourceId: z.string().uuid() });
+export type ConnectorSessionQuery = z.infer<typeof connectorSessionQuerySchema>;
+
+export const CONNECTOR_CREDENTIAL_KINDS = ['personal_access_token', 'session', 'oauth', 'node'] as const;
+export type ConnectorCredentialKind = (typeof CONNECTOR_CREDENTIAL_KINDS)[number];
+
+/** What a connector learns from one cheap call: who it is, what to scan, what the server accepts. */
+export interface ConnectorSessionDto {
+  user: { id: string; displayName: string };
+  /** `expiresAt` is the personal access token's own expiry; `null` when the credential has none the server can tell (a session). */
+  credential: { kind: ConnectorCredentialKind; expiresAt: string | null };
+  source: { id: string; name: string; status: SourceStatus; window: SourceWindowDto; policy: FieldPolicy };
+  server: { version: string; maxSnapshotEvents: number; maxWindowDays: number; snapshotVersion: number };
 }
