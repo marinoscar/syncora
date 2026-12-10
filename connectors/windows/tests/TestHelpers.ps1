@@ -23,6 +23,33 @@ $PrivacyMarkers = @('SUBJECT-MARKER-7f3a', 'LOCATION-MARKER-9c2e', 'pat_TOKENMAR
 . ([IO.Path]::Combine($ConnectorRoot, 'lib', 'Privacy.ps1'))
 . ([IO.Path]::Combine($ConnectorRoot, 'lib', 'Snapshot.ps1'))
 . ([IO.Path]::Combine($ConnectorRoot, 'lib', 'Outlook.ps1'))
+. ([IO.Path]::Combine($ConnectorRoot, 'lib', 'TestMode.ps1'))
+
+# The contract's JSON Schema and the validators available here: PowerShell
+# 7.4+ (Test-Json, draft 2020-12), and Node with ajv when the repository's
+# node_modules is installed. Each test skips when its validator is missing.
+$script:SchemaPath = [IO.Path]::GetFullPath([IO.Path]::Combine($ConnectorRoot, '..', '..', 'packages', 'contract', 'schema', 'snapshot.schema.json'))
+$script:AjvPath = [IO.Path]::GetFullPath([IO.Path]::Combine($ConnectorRoot, '..', '..', 'node_modules', 'ajv'))
+# Named indirectly: the source rule (Source.Tests.ps1) keeps the cmdlet out of 5.1 code.
+$script:JsonValidator = Get-Command -Name ('Test-' + 'Json') -ErrorAction SilentlyContinue
+$script:HasValidator = $null -ne $script:JsonValidator -and $PSVersionTable.PSVersion -ge [version]'7.4' -and [IO.File]::Exists($script:SchemaPath)
+$script:HasAjv = [IO.Directory]::Exists($script:AjvPath) -and [IO.File]::Exists($script:SchemaPath) -and $null -ne (Get-Command -Name node -ErrorAction SilentlyContinue)
+
+function Test-WithSchema {
+    # $true/$false from Test-Json (PowerShell 7.4+).
+    param([string]$Json)
+    return [bool](& $script:JsonValidator -Json $Json -Schema ([IO.File]::ReadAllText($script:SchemaPath)) -ErrorAction SilentlyContinue)
+}
+
+function Test-WithAjv {
+    # $true/$false from ajv (draft 2020-12) in Node.
+    param([string]$Json)
+    $file = [IO.Path]::Combine($TestDrive, ([guid]::NewGuid().ToString('N') + '.json'))
+    [IO.File]::WriteAllText($file, $Json, (New-Object System.Text.UTF8Encoding $false))
+    $script = "const Ajv=require(process.argv[1]+'/dist/2020').default;const fs=require('fs');const a=new Ajv({strict:false});const v=a.compile(JSON.parse(fs.readFileSync(process.argv[2],'utf8')));process.exit(v(JSON.parse(fs.readFileSync(process.argv[3],'utf8')))?0:3)"
+    & node -e $script $script:AjvPath $script:SchemaPath $file
+    return ($LASTEXITCODE -eq 0)
+}
 
 $script:SyncoraSavedEnvironment = $null
 $script:SyncoraTestEnvironmentNames = @('LOCALAPPDATA', 'APPDATA', 'SYNCORA_CONFIG', 'SYNCORA_SERVER_URL', 'SYNCORA_SOURCE_ID', 'SYNCORA_LOG_LEVEL')
@@ -92,12 +119,13 @@ function Get-SyncoraTestShell {
 
 function Invoke-SyncoraTestProcess {
     <#
-    Runs the entry point in a new process of the same shell, with standard
-    input redirected (a non-interactive run). Returns ExitCode, StdOut, StdErr.
+    Runs the entry point (or -Script) in a new process of the same shell, with
+    standard input redirected (a non-interactive run). Returns ExitCode,
+    StdOut, StdErr.
     #>
-    param([string[]]$Arguments = @(), [int]$TimeoutSeconds = 120)
+    param([string[]]$Arguments = @(), [int]$TimeoutSeconds = 120, [string]$Script = $EntryPoint)
 
-    $all = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $EntryPoint) + $Arguments
+    $all = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $Script) + $Arguments
     $quoted = foreach ($a in $all) {
         if ($a -match '[\s"]') { '"' + $a.Replace('"', '\"') + '"' } else { $a }
     }

@@ -457,6 +457,7 @@ function New-SyncoraReadState {
         Invalid           = 0
         Visited           = 0
         Truncated         = $false
+        TruncatedBy       = $null
     }
 }
 
@@ -567,6 +568,7 @@ function Read-SyncoraCalendarFolder {
             $State.Visited++
             if ($State.Visited -gt $script:SyncoraMaxOutlookItems) {
                 $State.Truncated = $true
+                $State.TruncatedBy = 'items'
                 return $false
             }
             $converted = ConvertFrom-SyncoraAppointment -Item $item -State $State
@@ -580,6 +582,7 @@ function Read-SyncoraCalendarFolder {
                     }
                     elseif ($State.Events.Count -ge $State.MaxEvents) {
                         $State.Truncated = $true
+                        $State.TruncatedBy = 'maxEvents'
                         return $false
                     }
                     else {
@@ -607,8 +610,12 @@ function Read-SyncoraOutlook {
 
     .DESCRIPTION
     Returns @{ Events; Filtered; Duplicates; Invalid; Calendars; CalendarsRead;
-    Truncated; Complete }. Events are snapshot events in calendar order, then
-    start order. Complete is $true only when every configured calendar was
+    Truncated; TruncatedBy; CalendarResults; Complete }. Events are snapshot
+    events in calendar order, then start order. CalendarResults holds one
+    @{ Index; Status; Events } per configured calendar, Status one of read,
+    not_found, read_failed, stopped (the limit stopped it) and not_read (a
+    limit was reached before it); TruncatedBy is maxEvents, items or $null.
+    They are for the console (test mode) and the log's counts, never content. Complete is $true only when every configured calendar was
     found and read without error, no event had to be left out as invalid, and
     the events kept did not exceed limits.maxEvents.
 
@@ -634,13 +641,17 @@ function Read-SyncoraOutlook {
     $calendars = @($Config['outlook']['calendars'])
     $complete = $true
     $calendarsRead = 0
+    $results = New-Object System.Collections.ArrayList
 
     $own = $null -eq $Session
     if ($own) { $Session = Connect-SyncoraOutlook }
     try {
         for ($index = 0; $index -lt $calendars.Count; $index++) {
-            if ($state.Truncated) { break }
+            $result = @{ Index = $index; Status = 'not_read'; Events = 0 }
+            [void]$results.Add($result)
+            if ($state.Truncated) { continue }
             $folder = $null
+            $before = $state.Events.Count
             try {
                 try {
                     $folder = Resolve-SyncoraCalendarFolder -Namespace $Session.Namespace -Name ([string]$calendars[$index])
@@ -650,20 +661,30 @@ function Read-SyncoraOutlook {
                 }
                 if ($null -eq $folder) {
                     $complete = $false
+                    $result.Status = 'not_found'
                     Write-SyncoraLog -Event 'outlook.calendar' -Level 'warn' -Data @{ code = 'CALENDAR_NOT_FOUND'; calendarIndex = $index }
                     continue
                 }
                 try {
                     $finished = Read-SyncoraCalendarFolder -Folder $folder -State $state
-                    if ($finished) { $calendarsRead++ } else { $complete = $false }
+                    if ($finished) {
+                        $calendarsRead++
+                        $result.Status = 'read'
+                    }
+                    else {
+                        $complete = $false
+                        $result.Status = 'stopped'
+                    }
                 }
                 catch {
                     $complete = $false
+                    $result.Status = 'read_failed'
                     $detail = Get-SyncoraExceptionDetail -ErrorRecord $_
                     Write-SyncoraLog -Event 'outlook.calendar' -Level 'warn' -Data @{ code = 'CALENDAR_READ_FAILED'; calendarIndex = $index; hresult = $detail.HResult; errorType = $detail.ErrorType }
                 }
             }
             finally {
+                $result.Events = $state.Events.Count - $before
                 Remove-SyncoraComObject -InputObject $folder
             }
         }
@@ -679,13 +700,15 @@ function Read-SyncoraOutlook {
     if ($state.Invalid -gt 0) { $complete = $false }
 
     return @{
-        Events        = $state.Events.ToArray()
-        Filtered      = $state.Filtered
-        Duplicates    = $state.Duplicates
-        Invalid       = $state.Invalid
-        Calendars     = $calendars.Count
-        CalendarsRead = $calendarsRead
-        Truncated     = $state.Truncated
-        Complete      = $complete
+        Events          = $state.Events.ToArray()
+        Filtered        = $state.Filtered
+        Duplicates      = $state.Duplicates
+        Invalid         = $state.Invalid
+        Calendars       = $calendars.Count
+        CalendarsRead   = $calendarsRead
+        Truncated       = $state.Truncated
+        TruncatedBy     = $state.TruncatedBy
+        CalendarResults = $results.ToArray()
+        Complete        = $complete
     }
 }

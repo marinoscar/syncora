@@ -1,0 +1,25 @@
+Start             End               Title                       Location          Availability       Private  Recurring
+----------------  ----------------  --------------------------  ----------------  -----------------  -------  ---------
+2026-03-10 09:30  2026-03-10 10:30  Team planning               Room 5            busy               no       yes
+2026-03-10 13:00  2026-03-10 15:00  Quarterly budget review...  Building B fl...  tentative          no       no
+2026-03-11 08:00  2026-03-11 09:00  (withheld)                  -                 busy               yes      no
+2026-03-12        2026-03-14        Conference                  -                 out_of_office      no       no
+2026-03-13 14:00  2026-03-13 16:00  Focus time                  Home office       working_elsewhere  no       no
+2026-03-16 11:00  2026-03-16 11:30  (none)                      -                 free               no       no
+
+Title and location are shown as they will be sent.
+Times are local (Syncora Test Zone). All-day events show their dates; the end date is exclusive.
+(withheld): the subject stays on this machine; the server shows the source's generic title (Busy by default).
+(none): the event has no subject to send; the server shows the source's generic title.
+-: no location is sent. The server applies its own field policy again before storing.
+
+Summary
+Window        2026-03-02 00:00 to 2026-04-08 00:00 local (window.pastDays 7, window.futureDays 30)
+              2026-03-02T05:00:00Z to 2026-04-08T05:00:00Z UTC, as sent
+Events        6 to send, 1 filtered out, 1 duplicate(s) sent once
+Calendars     #0 "default": 5 event(s)
+              #1 "Org Alpha shared": 1 event(s)
+Availability  free 1, busy 2, tentative 1, out_of_office 1, working_elsewhere 1
+Complete      yes
+Warnings      - window.fromServer is ignored in test mode; the window comes from window.pastDays and window.futureDays.
+              - A real run uses the window the server asks for, when it gives one.

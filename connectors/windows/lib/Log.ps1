@@ -48,6 +48,8 @@ $script:SyncoraFieldKinds = @{
     # Lower-case words: status = applied, replayed ...; mode = sync, test ...
     status            = 'word'
     mode              = 'word'
+    # Test mode's output format: table or json.
+    format            = 'word'
     # Upper-case codes: CONFIG_INVALID, RUN_IN_PROGRESS ...
     code              = 'code'
     # A .NET type name, never an exception message.
