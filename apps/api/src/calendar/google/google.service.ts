@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
-import { BadRequestException, Injectable, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { UserCredentialsService } from '@marinoscar/platform-api/credentials';
 import { NotificationsService } from '@marinoscar/platform-api/notifications';
@@ -162,6 +162,6 @@ export class GoogleService {
   }
 
   assertConfigured(): void {
-    if (!this.configured()) throw new BadRequestException({ message: 'Google is not configured on this deployment', code: 'GOOGLE_NOT_CONFIGURED' });
+    if (!this.configured()) throw new ServiceUnavailableException({ message: 'Google is not configured on this deployment', code: 'GOOGLE_NOT_CONFIGURED' });
   }
 }

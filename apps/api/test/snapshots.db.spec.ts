@@ -68,6 +68,27 @@ describe('snapshot ingest, end to end', () => {
     expect(await events()).toHaveLength(0);
   });
 
+  it('answers an invalid snapshot with INVALID_SNAPSHOT and content-free details.issues', async () => {
+    const { push } = await setup('refusal');
+    const marker = 'MARKER-Zq7-value';
+    const res = await push(snap([{ ...ev('a', 8), attendees: [marker], availability: marker }]));
+    expect(res.statusCode).toBe(400);
+    const json = res.json<{ code: string; details?: { issues?: string[] } }>();
+    expect(json.code).toBe('INVALID_SNAPSHOT');
+    const issues = json.details?.issues;
+    expect(Array.isArray(issues)).toBe(true);
+    expect(issues!.length).toBeGreaterThan(0);
+    expect(issues!.join('\n')).toMatch(/events\.0/);
+    expect(JSON.stringify(res.json())).not.toContain(marker);
+  });
+
+  it('answers a malformed Idempotency-Key with INVALID_IDEMPOTENCY_KEY', async () => {
+    const { push } = await setup('badkey');
+    const res = await push(snap([ev('a', 8)]), { 'idempotency-key': 'short' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json<{ code: string }>().code).toBe('INVALID_IDEMPOTENCY_KEY');
+  });
+
   it('updates changed events, deletes missing ones only on a complete snapshot inside the window', async () => {
     const { push, events } = await setup('reconcile');
     await push(snap([ev('keep', 8), ev('change', 9), ev('gone', 10)]));

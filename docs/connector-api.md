@@ -90,4 +90,17 @@ Response `201`, `data`:
 | 7 | Already running | Not a server response: another connector run holds the local lock |
 | 8 | Partial | The snapshot was accepted (`201`) but the connector read only part of the calendar and sent `complete: false`. Nothing was deleted |
 
-The server does not return `422`; validation failures are `400`. An error body is `{ "statusCode", "message", "code"? , "issues"? }`; `issues` lists `path: message` lines only.
+The server does not return `422`; validation failures are `400`. An error body is the platform envelope `{ "statusCode", "code", "message", "details"?, "timestamp", "path" }`. For `INVALID_SNAPSHOT`, `details.issues` lists `path: message` lines only (never a submitted value):
+
+```json
+{
+  "statusCode": 400,
+  "code": "INVALID_SNAPSHOT",
+  "message": "Invalid snapshot",
+  "details": { "issues": ["events.0.attendees: Unrecognized key"] },
+  "timestamp": "2026-12-10T12:00:00.000Z",
+  "path": "/api/sources/<sourceId>/snapshots"
+}
+```
+
+A malformed `Idempotency-Key` answers `400` with `"code": "INVALID_IDEMPOTENCY_KEY"` and no `details`. Clients read `code` and `details.issues`.
