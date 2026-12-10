@@ -1,5 +1,8 @@
 # The entry point, end to end: each run is a new process of the same shell
 # (Windows PowerShell 5.1 or PowerShell 7), as Task Scheduler starts it.
+# Tests of the run's mechanics (log, status, configuration, mutex) use
+# -ResetToken, which needs neither Outlook nor the server; sync and -Test runs
+# read Outlook, which these machines do not have (exit 4).
 
 BeforeAll {
     . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
@@ -22,7 +25,7 @@ Describe 'A run (new process)' {
 
     It 'logs start and end with the run id and duration, and records status (exit 0)' {
         Write-SyncoraTestConfig -Path $envInfo.ConfigPath -Config (New-SyncoraTestConfig)
-        $result = Invoke-SyncoraTestProcess
+        $result = Invoke-SyncoraTestProcess -Arguments @('-ResetToken')
         $result.ExitCode | Should -Be 0
 
         $lines = @(Get-SyncoraTestLogLine -Directory $envInfo.LogDir)
@@ -73,19 +76,34 @@ Describe 'A run (new process)' {
         $result.StdErr | Should -Match 'sourceId: not configured'
     }
 
-    It 'runs -Test without sourceId (exit 0)' {
+    It 'runs -Test without sourceId, up to reading Outlook (exit 4 without classic Outlook)' -Skip:$OutlookPresent {
         Write-SyncoraTestFile -Path $envInfo.ConfigPath -Text '{}'
-        (Invoke-SyncoraTestProcess -Arguments @('-Test')).ExitCode | Should -Be 0
+        $result = Invoke-SyncoraTestProcess -Arguments @('-Test')
+        $result.ExitCode | Should -Be 4
+        $result.StdErr | Should -Match 'Outlook'
         $end = @(Get-SyncoraTestLogLine -Directory $envInfo.LogDir | Where-Object { $_.event -eq 'run.end' })
         $end[0].mode | Should -Be 'test'
+        # NEW_OUTLOOK on a machine that has only New Outlook (olk.exe).
+        $end[0].code | Should -BeIn @('OUTLOOK_NOT_INSTALLED', 'NEW_OUTLOOK')
+    }
+
+    It 'a sync run without classic Outlook exits 4 and records the code' -Skip:$OutlookPresent {
+        Write-SyncoraTestConfig -Path $envInfo.ConfigPath -Config (New-SyncoraTestConfig)
+        (Invoke-SyncoraTestProcess).ExitCode | Should -Be 4
+        $lines = @(Get-SyncoraTestLogLine -Directory $envInfo.LogDir)
+        $code = @($lines | Where-Object { $_.event -eq 'outlook.unavailable' })[0].code
+        $code | Should -BeIn @('OUTLOOK_NOT_INSTALLED', 'NEW_OUTLOOK')
+        $status = Read-SyncoraStatus -Path $envInfo.StatusPath
+        $status.lastRun['exitCode'] | Should -Be 4
+        $status.lastRun['code'] | Should -Be $code
     }
 
     It 'reads -ConfigPath and SYNCORA_CONFIG' {
         $other = [IO.Path]::Combine($envInfo.Base, 'other.json')
         Write-SyncoraTestConfig -Path $other -Config (New-SyncoraTestConfig)
-        (Invoke-SyncoraTestProcess -Arguments @('-ConfigPath', $other)).ExitCode | Should -Be 0
+        (Invoke-SyncoraTestProcess -Arguments @('-ResetToken', '-ConfigPath', $other)).ExitCode | Should -Be 0
         [Environment]::SetEnvironmentVariable('SYNCORA_CONFIG', $other)
-        (Invoke-SyncoraTestProcess).ExitCode | Should -Be 0
+        (Invoke-SyncoraTestProcess -Arguments @('-ResetToken')).ExitCode | Should -Be 0
     }
 
     It 'writes the log to logging.directory, at its level' {
@@ -93,7 +111,7 @@ Describe 'A run (new process)' {
         $cfg = New-SyncoraTestConfig
         $cfg['logging'] = [ordered]@{ directory = $dir; level = 'debug' }
         Write-SyncoraTestConfig -Path $envInfo.ConfigPath -Config $cfg
-        (Invoke-SyncoraTestProcess).ExitCode | Should -Be 0
+        (Invoke-SyncoraTestProcess -Arguments @('-ResetToken')).ExitCode | Should -Be 0
         $events = @(Get-SyncoraTestLogLine -Directory $dir | ForEach-Object { $_.event })
         $events | Should -Contain 'run.start'
         $events | Should -Contain 'config.loaded'
@@ -103,7 +121,7 @@ Describe 'A run (new process)' {
 
     It '-LogLevel error keeps only start, end and errors' {
         Write-SyncoraTestConfig -Path $envInfo.ConfigPath -Config (New-SyncoraTestConfig)
-        (Invoke-SyncoraTestProcess -Arguments @('-LogLevel', 'error')).ExitCode | Should -Be 0
+        (Invoke-SyncoraTestProcess -Arguments @('-ResetToken', '-LogLevel', 'error')).ExitCode | Should -Be 0
         @(Get-SyncoraTestLogLine -Directory $envInfo.LogDir | ForEach-Object { $_.event }) | Should -Be @('run.start', 'run.end')
     }
 
@@ -123,7 +141,7 @@ Describe 'A run (new process)' {
         $old = [IO.Path]::Combine($envInfo.LogDir, 'connector-2025-01-01.jsonl')
         [IO.File]::WriteAllText($old, '{}')
         [IO.File]::SetLastWriteTimeUtc($old, [DateTime]::UtcNow.AddDays(-30))
-        (Invoke-SyncoraTestProcess).ExitCode | Should -Be 0
+        (Invoke-SyncoraTestProcess -Arguments @('-ResetToken')).ExitCode | Should -Be 0
         [IO.File]::Exists($old) | Should -BeFalse
     }
 
@@ -133,7 +151,7 @@ Describe 'A run (new process)' {
         $old = [IO.Path]::Combine($envInfo.LogDir, 'connector-2025-01-01.jsonl')
         [IO.File]::WriteAllText($old, '{}')
         [IO.File]::SetLastWriteTimeUtc($old, [DateTime]::UtcNow.AddDays(-30))
-        (Invoke-SyncoraTestProcess -Arguments @('-WhatIf')).ExitCode | Should -Be 0
+        (Invoke-SyncoraTestProcess -Arguments @('-ResetToken', '-WhatIf')).ExitCode | Should -Be 0
         [IO.File]::Exists($old) | Should -BeTrue
     }
 
@@ -173,14 +191,14 @@ Describe 'Single instance' {
         (Read-SyncoraStatus -Path $envInfo.StatusPath).lastRun['exitCode'] | Should -Be 7
 
         # Released: the next run proceeds.
-        (Invoke-SyncoraTestProcess).ExitCode | Should -Be 0
+        (Invoke-SyncoraTestProcess -Arguments @('-ResetToken')).ExitCode | Should -Be 0
     }
 
     It 'takes over a mutex abandoned by a run that died' {
         $holder = Start-SyncoraMutexHolder -ReadyFile $ready -StopFile $stop -NoRelease
         [IO.File]::WriteAllText($stop, 'stop')
         $null = $holder.WaitForExit(30000)
-        (Invoke-SyncoraTestProcess).ExitCode | Should -Be 0
+        (Invoke-SyncoraTestProcess -Arguments @('-ResetToken')).ExitCode | Should -Be 0
     }
 }
 

@@ -57,7 +57,7 @@ $script:SyncoraConfigSpec = @{
         privacy   = @{
             Type       = 'object'
             Properties = [ordered]@{
-                subject                = @{ Type = 'enum'; Values = @('send', 'omit'); Default = 'send' }
+                subject                = @{ Type = 'enum'; Values = @('send', 'omit'); Default = 'omit' }
                 location               = @{ Type = 'enum'; Values = @('send', 'omit'); Default = 'omit' }
                 privateEvents          = @{ Type = 'enum'; Values = @('availabilityOnly', 'applyPolicy'); Default = 'availabilityOnly' }
                 stripLinksFromLocation = @{ Type = 'boolean'; Default = $true }
@@ -437,7 +437,8 @@ function Test-SyncoraConfigValue {
                 'proxyUrl' { $ok = Test-SyncoraUrl -Value $Value -Proxy }
                 'guid' { $ok = $Value -match '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' }
                 'regex' {
-                    try { $null = New-Object System.Text.RegularExpressions.Regex -ArgumentList $Value } catch { $ok = $false }
+                    # As the filter compiles it (lib/Privacy.ps1): case-insensitive, 100 ms timeout.
+                    try { $null = New-Object System.Text.RegularExpressions.Regex -ArgumentList $Value, ([Text.RegularExpressions.RegexOptions]::IgnoreCase), ([TimeSpan]::FromMilliseconds(100)) } catch { $ok = $false }
                 }
                 'path' {
                     $normalised = [Environment]::ExpandEnvironmentVariables($Value)

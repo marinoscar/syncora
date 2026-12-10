@@ -75,6 +75,18 @@ Describe 'Write-SyncoraLog' {
         @($line.PSObject.Properties.Name) | Should -Not -Contain 'body'
     }
 
+    It 'keeps the Outlook reader''s counts (duplicates, invalid, issues, calendarIndex) as counts only' {
+        Initialize-SyncoraLogTarget -Directory $dir
+        Write-SyncoraLog -Event 'outlook.calendar' -Data @{ duplicates = 2; invalid = 0; issues = 3; calendarIndex = 1 }
+        Write-SyncoraLog -Event 'outlook.calendar' -Data @{ duplicates = -1; invalid = 'x'; issues = 1.5; calendarIndex = 'Team calendar' }
+        $lines = @(Get-SyncoraTestLogLine -Directory $dir)
+        $lines[0].duplicates | Should -Be 2
+        $lines[0].invalid | Should -Be 0
+        $lines[0].issues | Should -Be 3
+        $lines[0].calendarIndex | Should -Be 1
+        foreach ($field in @('duplicates', 'invalid', 'issues', 'calendarIndex')) { $lines[1].$field | Should -Be '<redacted>' }
+    }
+
     It 'matches field names case-sensitively' {
         Initialize-SyncoraLogTarget -Directory $dir
         Write-SyncoraLog -Event 'x' -Data @{ Code = 'OK'; RECEIVED = 1 }

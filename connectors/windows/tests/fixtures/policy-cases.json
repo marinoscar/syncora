@@ -1,0 +1,170 @@
+{
+  "_comment": "Inputs and the results of sanitizeLocation and sanitizeSubject from packages/contract/dist/policy.js (generated with node; the connector must give the same).",
+  "cases": [
+    {
+      "input": "Microsoft Teams Meeting",
+      "location": null,
+      "subject": "Microsoft Teams Meeting"
+    },
+    {
+      "input": "https://zoom.us/j/123456789?pwd=abc",
+      "location": null,
+      "subject": "https://zoom.us/j/123456789?pwd=abc"
+    },
+    {
+      "input": "Office, Floor 3; host@example.test",
+      "location": "Office Floor 3",
+      "subject": "Office, Floor 3;"
+    },
+    {
+      "input": "Room 4.12 - call +1 (555) 010-0199, PIN: 1234",
+      "location": "Room 4.12 - call 1234",
+      "subject": "Room 4.12 - call +1 (555) 010-0199, PIN: 1234"
+    },
+    {
+      "input": "Conf Room A; www.example.test/x; Teams Meeting: 123 456 789",
+      "location": "Conf Room A",
+      "subject": "Conf Room A; www.example.test/x; Teams Meeting: 123 456 789"
+    },
+    {
+      "input": "Pinnacle room",
+      "location": "Pinnacle room",
+      "subject": "Pinnacle room"
+    },
+    {
+      "input": "spin class",
+      "location": "spin class",
+      "subject": "spin class"
+    },
+    {
+      "input": "Meeting ID: 845 1234 5678 Passcode: abc",
+      "location": "abc",
+      "subject": "Meeting ID: 845 1234 5678 Passcode: abc"
+    },
+    {
+      "input": "Caf\u00e9 \u00a0Central\u2003 Hall",
+      "location": "Caf\u00e9 Central Hall",
+      "subject": "Caf\u00e9 Central Hall"
+    },
+    {
+      "input": "  -- ; ,  ",
+      "location": null,
+      "subject": "-- ; ,"
+    },
+    {
+      "input": "A",
+      "location": null,
+      "subject": "A"
+    },
+    {
+      "input": "Ab",
+      "location": "Ab",
+      "subject": "Ab"
+    },
+    {
+      "input": "Building\u00a07, Room\u00a0\u0661\u0662\u0663\u0664\u0665\u0666\u0667",
+      "location": "Building 7 Room \u0661\u0662\u0663\u0664\u0665\u0666\u0667",
+      "subject": "Building 7, Room \u0661\u0662\u0663\u0664\u0665\u0666\u0667"
+    },
+    {
+      "input": "tel:+15550100",
+      "location": null,
+      "subject": "tel:+15550100"
+    },
+    {
+      "input": "sip:user@example.test",
+      "location": null,
+      "subject": "sip:"
+    },
+    {
+      "input": "mailto:x@y.test",
+      "location": null,
+      "subject": "mailto:"
+    },
+    {
+      "input": "teams:/l/meetup-join/abc",
+      "location": null,
+      "subject": "teams:/l/meetup-join/abc"
+    },
+    {
+      "input": "Zoommtg://zoom.us/join",
+      "location": null,
+      "subject": "Zoommtg://zoom.us/join"
+    },
+    {
+      "input": "WEBEX room 5",
+      "location": "room 5",
+      "subject": "WEBEX room 5"
+    },
+    {
+      "input": "x\u0085y",
+      "location": "x\u0085y",
+      "subject": "x\u0085y"
+    },
+    {
+      "input": "\ufeffLobby\ufeff",
+      "location": "Lobby",
+      "subject": "Lobby"
+    },
+    {
+      "input": "line1\nline2\r\nline3",
+      "location": "line1 line2 line3",
+      "subject": "line1 line2 line3"
+    },
+    {
+      "input": "Room 12345678",
+      "location": "Room",
+      "subject": "Room 12345678"
+    },
+    {
+      "input": "Room (12) 34-56",
+      "location": "Room",
+      "subject": "Room (12) 34-56"
+    },
+    {
+      "input": "\u00e9https://example.test",
+      "location": null,
+      "subject": "\u00e9https://example.test"
+    },
+    {
+      "input": "_www.example.test",
+      "location": "_www.example.test",
+      "subject": "_www.example.test"
+    },
+    {
+      "input": "Hall\u2028B",
+      "location": "Hall B",
+      "subject": "Hall B"
+    },
+    {
+      "input": "\u00dcn\u00efc\u00f6d\u00e9 Plaza 1",
+      "location": "\u00dcn\u00efc\u00f6d\u00e9 Plaza 1",
+      "subject": "\u00dcn\u00efc\u00f6d\u00e9 Plaza 1"
+    },
+    {
+      "input": "Nr. 5.5.5.5.5.5.5",
+      "location": "Nr",
+      "subject": "Nr. 5.5.5.5.5.5.5"
+    },
+    {
+      "input": "\ud83d\ude00 Party room",
+      "location": "\ud83d\ude00 Party room",
+      "subject": "\ud83d\ude00 Party room"
+    },
+    {
+      "input": "Raum Gro\u00df",
+      "location": "Raum Gro\u00df",
+      "subject": "Raum Gro\u00df"
+    },
+    {
+      "input": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX room",
+      "location": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+      "subject": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+    },
+    {
+      "input": "a@b.test a@b.test a@b.test Board",
+      "location": "Board",
+      "subject": "Board"
+    }
+  ]
+}
