@@ -4,7 +4,10 @@
 #
 # Every appointment refuses the properties the connector must never touch
 # (Body, Recipients, Organizer, Attachments, the attendee lists ...): reading
-# one records its name in the shared -Log and throws.
+# one records "forbidden:<name>" in the shared -Log and throws (PowerShell
+# turns a getter's exception into $null on member access, so the log, not the
+# exception, is what the tests check). Subject and Location reads are recorded
+# as "read:<name>".
 #
 # Dot-source after TestHelpers.ps1:  . (Join-Path $PSScriptRoot 'FakeOutlook.ps1')
 
@@ -18,7 +21,7 @@ $FakeForbiddenProperties = @(
 
 function New-FakeLog {
     # A shared list: forbidden reads, content reads, calls.
-    return (New-Object System.Collections.ArrayList)
+    return , (New-Object System.Collections.ArrayList)
 }
 
 function Get-FakeTimeZone {
@@ -53,7 +56,7 @@ function New-FakeAppointment {
         [string]$Location = '',
         [string]$Categories = '',
         [int]$Class = 26,
-        [Parameter(Mandatory = $true)] $Log
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()] $Log
     )
 
     $s = [DateTime]::SpecifyKind($Start, [DateTimeKind]::Unspecified)
@@ -92,11 +95,11 @@ function New-FakeAppointment {
     return $item
 }
 
-function New-FakeItems {
+function New-FakeItemCollection {
     # Folder.Items: Sort, IncludeRecurrences, Restrict -> a collection with
     # GetFirst/GetNext. Restrict returns every item given (the reader must
     # enforce the window itself); the calls are recorded in -Log.
-    param([object[]]$Appointments = @(), [Parameter(Mandatory = $true)] $Log, [switch]$ThrowOnRestrict)
+    param([object[]]$Appointments = @(), [Parameter(Mandatory = $true)][AllowEmptyCollection()] $Log, [switch]$ThrowOnRestrict)
 
     $restricted = [pscustomobject]@{ _items = @($Appointments); _index = 0; _log = $Log }
     $restricted | Add-Member -MemberType ScriptProperty -Name Count -Value { @($this._items).Count }
@@ -126,7 +129,7 @@ function New-FakeItems {
     return $items
 }
 
-function New-FakeFolders {
+function New-FakeFolderCollection {
     # A Folders (or Stores) collection: Count and Item(1-based index).
     param([object[]]$List = @())
     $c = [pscustomobject]@{ _list = @($List) }
@@ -142,13 +145,13 @@ function New-FakeFolder {
         [object[]]$Children = @(),
         [int]$DefaultItemType = 1,
         [switch]$ThrowOnRestrict,
-        [Parameter(Mandatory = $true)] $Log
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()] $Log
     )
     return [pscustomobject]@{
         Name            = $Name
         DefaultItemType = $DefaultItemType
-        Items           = (New-FakeItems -Appointments $Appointments -Log $Log -ThrowOnRestrict:$ThrowOnRestrict)
-        Folders         = (New-FakeFolders -List $Children)
+        Items           = (New-FakeItemCollection -Appointments $Appointments -Log $Log -ThrowOnRestrict:$ThrowOnRestrict)
+        Folders         = (New-FakeFolderCollection -List $Children)
     }
 }
 
@@ -176,13 +179,14 @@ function New-FakeNamespace {
     $ns = [pscustomobject]@{
         _calendar    = $DefaultCalendar
         _throw       = [bool]$ThrowOnLogon
-        Folders      = (New-FakeFolders -List $Roots)
-        Stores       = (New-FakeFolders -List $Stores)
+        Folders      = (New-FakeFolderCollection -List $Roots)
+        Stores       = (New-FakeFolderCollection -List $Stores)
         DefaultStore = $defaultStore
     }
     $ns | Add-Member -MemberType ScriptMethod -Name GetDefaultFolder -Value { param($Type) if ([int]$Type -eq 9) { return $this._calendar }; return $null }
     $ns | Add-Member -MemberType ScriptMethod -Name Logon -Value {
-        param($ProfileName, $Password, $ShowDialog, $NewSession)
+        # Logon(profile, password, showDialog, newSession): the arguments are not used.
+        $null = $args
         if ($this._throw) { throw (New-Object System.Runtime.InteropServices.COMException 'no profile', -2147221219) }
     }
     return $ns

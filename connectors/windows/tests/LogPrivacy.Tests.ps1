@@ -58,7 +58,8 @@ Describe 'No content in logs or status' {
         $cfg['filters'] = [ordered]@{ excludeCategories = @('LOCATION-MARKER-9c2e'); excludeSubjectPatterns = @('pat_TOKENMARKER0000') }
         Write-SyncoraTestConfig -Path $envInfo.ConfigPath -Config $cfg
         $result = Invoke-SyncoraTestProcess -Arguments @('-LogLevel', 'debug')
-        $result.ExitCode | Should -Be 0
+        # 4 without classic Outlook; 8 with it (the marker calendar is not found).
+        $result.ExitCode | Should -BeIn @(4, 8)
         Assert-NoMarker -Texts (Get-SyncoraTestFileText -Directory $envInfo.Local) -Where 'the log and status files'
         Assert-NoMarker -Texts @($result.StdOut, $result.StdErr) -Where 'the console output'
     }

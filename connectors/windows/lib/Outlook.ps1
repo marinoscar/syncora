@@ -499,7 +499,7 @@ function ConvertFrom-SyncoraAppointment {
 
     $location = $null
     if ($State.NeedLocation) { $location = [string]$Item.Location }
-    $fields = Get-SyncoraPolicyFields -Privacy $State.Privacy -Subject $subject -Location $location -Private $isPrivate
+    $fields = Get-SyncoraPolicyContent -Privacy $State.Privacy -Subject $subject -Location $location -Private $isPrivate
 
     $zone = $null
     $tz = $null

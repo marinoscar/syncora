@@ -126,6 +126,7 @@ function New-SyncoraSnapshot {
 function Get-SyncoraEventInstant {
     # The instant of an event boundary (an all-day date is UTC midnight), or $null.
     [CmdletBinding()]
+    [OutputType([DateTimeOffset])]
     param([string]$Value, [bool]$AllDay)
 
     $text = $Value
@@ -153,7 +154,7 @@ function Test-SyncoraJsonKind {
     return $false
 }
 
-function Test-SyncoraStrictKeys {
+function Add-SyncoraUnknownKeyIssue {
     # Adds an issue per key that is not allowed (the key is named only when it looks like a key).
     [CmdletBinding()]
     param($Object, [string[]]$Allowed, [string]$Path, [System.Collections.Generic.List[string]]$Issues)
@@ -172,7 +173,7 @@ function Test-SyncoraSnapshot {
     <#
     .SYNOPSIS
     Re-validates a snapshot against the contract's rules. Returns the issues as
-    content-free "path: rule" strings (at most 20); empty when valid.
+    content-free "path: rule" strings (at most 20, unrolled); nothing when valid.
 
     .DESCRIPTION
     Strict keys everywhere; version 1; window start and end as ISO date-times
@@ -183,14 +184,12 @@ function Test-SyncoraSnapshot {
     availability one of the six values, booleans; ids unique.
     #>
     [CmdletBinding()]
-    [OutputType([string[]])]
+    [OutputType([string], [string[]])]
     param([AllowNull()] $Snapshot)
 
     $issues = New-Object System.Collections.Generic.List[string]
-    if ($Snapshot -isnot [System.Collections.IDictionary]) {
-        return , [string[]]@('(root): must be an object')
-    }
-    Test-SyncoraStrictKeys -Object $Snapshot -Allowed $script:SyncoraSnapshotKeys -Path '(root)' -Issues $issues
+    if ($Snapshot -isnot [System.Collections.IDictionary]) { return '(root): must be an object' }
+    Add-SyncoraUnknownKeyIssue -Object $Snapshot -Allowed $script:SyncoraSnapshotKeys -Path '(root)' -Issues $issues
 
     foreach ($required in @('version', 'window', 'complete', 'events')) {
         if (-not $Snapshot.Contains($required)) { $issues.Add(('{0}: required' -f $required)) }
@@ -209,7 +208,7 @@ function Test-SyncoraSnapshot {
             $issues.Add('window: must be an object')
         }
         else {
-            Test-SyncoraStrictKeys -Object $window -Allowed @('start', 'end') -Path 'window' -Issues $issues
+            Add-SyncoraUnknownKeyIssue -Object $window -Allowed @('start', 'end') -Path 'window' -Issues $issues
             $ok = $true
             foreach ($k in @('start', 'end')) {
                 if (-not $window.Contains($k) -or -not (Test-SyncoraJsonKind -Value $window[$k] -Kind 'string') -or $window[$k] -cnotmatch $script:SyncoraDateTimePattern) {
@@ -243,7 +242,7 @@ function Test-SyncoraSnapshot {
             $issues.Add('client: must be an object')
         }
         else {
-            Test-SyncoraStrictKeys -Object $client -Allowed @('name', 'version') -Path 'client' -Issues $issues
+            Add-SyncoraUnknownKeyIssue -Object $client -Allowed @('name', 'version') -Path 'client' -Issues $issues
             $n = $null
             if ($client.Contains('name')) { $n = $client['name'] }
             if (-not (Test-SyncoraJsonKind -Value $n -Kind 'string') -or $n.Length -lt 1 -or $n.Length -gt 64 -or $n -cnotmatch $script:SyncoraClientNamePattern) {
@@ -280,8 +279,9 @@ function Test-SyncoraSnapshot {
         }
     }
 
-    if ($issues.Count -gt 20) { return , [string[]]$issues.GetRange(0, 20).ToArray() }
-    return , [string[]]$issues.ToArray()
+    # Unrolled: use @(Test-SyncoraSnapshot ...) for a list.
+    if ($issues.Count -gt 20) { return [string[]]$issues.GetRange(0, 20).ToArray() }
+    return [string[]]$issues.ToArray()
 }
 
 function Test-SyncoraSnapshotEvent {
@@ -301,7 +301,7 @@ function Test-SyncoraSnapshotEvent {
         return
     }
     $e = $SnapshotEvent
-    Test-SyncoraStrictKeys -Object $e -Allowed $script:SyncoraEventKeys -Path $Path -Issues $Issues
+    Add-SyncoraUnknownKeyIssue -Object $e -Allowed $script:SyncoraEventKeys -Path $Path -Issues $Issues
 
     $id = $null
     if ($e.Contains('id')) { $id = $e['id'] }

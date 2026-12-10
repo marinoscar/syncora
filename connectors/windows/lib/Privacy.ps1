@@ -11,7 +11,7 @@
 # the connector's job is that excluded content never leaves this machine.
 
 # JavaScript's \s (ECMAScript WhiteSpace and LineTerminator), as a class body.
-$script:SyncoraJsSpace = '\t\n\v\f\r    -     　﻿'
+$script:SyncoraJsSpace = '\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'
 # JavaScript's \w, for \b.
 $script:SyncoraJsWord = 'A-Za-z0-9_'
 
@@ -20,6 +20,7 @@ $script:SyncoraIgnoreCase = [Text.RegularExpressions.RegexOptions]::IgnoreCase -
 $script:SyncoraCaseSensitive = [Text.RegularExpressions.RegexOptions]::CultureInvariant
 
 function New-SyncoraPolicyRegex {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Builds an object; changes no state.')]
     [CmdletBinding()]
     [OutputType([regex])]
     param([string]$Pattern, [Text.RegularExpressions.RegexOptions]$Options)
@@ -133,6 +134,7 @@ function New-SyncoraSubjectFilter {
     case-insensitive, each with a 100 ms match timeout. The configuration
     validator has already refused a pattern that does not compile.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Builds an object; changes no state.')]
     [CmdletBinding()]
     [OutputType([object[]])]
     param([AllowNull()][AllowEmptyCollection()][object[]]$Patterns)
@@ -145,7 +147,7 @@ function New-SyncoraSubjectFilter {
     return , $list.ToArray()
 }
 
-function Split-SyncoraCategories {
+function Split-SyncoraCategory {
     <#
     .SYNOPSIS
     Outlook's Categories string ("Red, Personal") as trimmed names. Commas and
@@ -153,7 +155,7 @@ function Split-SyncoraCategories {
     locales); splitting more can only exclude more.
     #>
     [CmdletBinding()]
-    [OutputType([string[]])]
+    [OutputType([string[]], [object[]])]
     param([AllowNull()][AllowEmptyString()][string]$Categories)
 
     if (-not $Categories) { return , [string[]]@() }
@@ -187,7 +189,7 @@ function Test-SyncoraEventExcluded {
 
     $excluded = @($ExcludeCategories | Where-Object { $null -ne $_ } | ForEach-Object { ([string]$_).Trim() })
     if ($excluded.Count -gt 0) {
-        foreach ($name in (Split-SyncoraCategories -Categories $Categories)) {
+        foreach ($name in (Split-SyncoraCategory -Categories $Categories)) {
             foreach ($x in $excluded) {
                 if ([string]::Equals($name, $x, [StringComparison]::OrdinalIgnoreCase)) { return $true }
             }
@@ -208,7 +210,7 @@ function Test-SyncoraEventExcluded {
     return $false
 }
 
-function Get-SyncoraPolicyFields {
+function Get-SyncoraPolicyContent {
     <#
     .SYNOPSIS
     Applies privacy.* to one event's subject and location. Returns

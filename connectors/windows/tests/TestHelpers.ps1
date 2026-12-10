@@ -9,6 +9,9 @@ $ErrorActionPreference = 'Stop'
 $ConnectorRoot = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, '..'))
 $EntryPoint = [IO.Path]::Combine($ConnectorRoot, 'Invoke-SyncoraSync.ps1')
 $IsWindowsLike = ($PSVersionTable.PSEdition -eq 'Desktop') -or ((Test-Path variable:IsWindows) -and $IsWindows)
+# Classic Outlook installed on this machine: a sync or -Test run in a new
+# process would then read it, so the tests that expect "not installed" skip.
+$OutlookPresent = $IsWindowsLike -and (Test-Path -Path 'Registry::HKEY_CLASSES_ROOT\Outlook.Application')
 
 # Strings that must never reach a log, status file or error message.
 $PrivacyMarkers = @('SUBJECT-MARKER-7f3a', 'LOCATION-MARKER-9c2e', 'pat_TOKENMARKER0000')
