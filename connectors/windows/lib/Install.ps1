@@ -362,7 +362,7 @@ function Get-SyncoraPackageFile {
     but tests/, tools/, TestResults/ and dot files at the top level.
     #>
     [CmdletBinding()]
-    [OutputType([string[]])]
+    [OutputType([object[]])]
     param([Parameter(Mandatory = $true)][string]$SourceRoot)
 
     $root = [IO.Path]::GetFullPath($SourceRoot).TrimEnd('\', '/')
@@ -423,7 +423,7 @@ function Remove-SyncoraOldVersion {
     names removed.
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
-    [OutputType([string[]])]
+    [OutputType([object[]])]
     param([Parameter(Mandatory = $true)][string]$InstallRoot, [string[]]$Keep = @())
 
     $removed = New-Object System.Collections.Generic.List[string]
@@ -526,7 +526,7 @@ function New-SyncoraConfigFile {
     )
 
     $text = [IO.File]::ReadAllText($ExamplePath, [Text.Encoding]::UTF8)
-    $schemaUri = ([Uri][IO.Path]::GetFullPath($SchemaPath)).AbsoluteUri
+    $schemaUri = (New-Object System.Uri ([IO.Path]::GetFullPath($SchemaPath))).AbsoluteUri
     $replacements = [ordered]@{
         '"\$schema"\s*:\s*"[^"]*"' = '"$schema": ' + (ConvertTo-SyncoraJsonString -Value $schemaUri)
         '"url"\s*:\s*"[^"]*"'      = '"url": ' + (ConvertTo-SyncoraJsonString -Value $ServerUrl)
@@ -598,6 +598,10 @@ function Install-SyncoraConnectorCore {
     if ($version -notmatch $script:SyncoraVersionPattern) {
         throw (New-SyncoraError -Code 'INSTALL_PACKAGE_INVALID' -Exit 1 -Message 'The connector package has no valid VERSION file. Extract the whole ZIP again.')
     }
+
+    # Given values are checked before anything is copied.
+    if ($ServerUrl) { $ServerUrl = Resolve-SyncoraInstallValue -Value $ServerUrl -Name 'ServerUrl' }
+    if ($SourceId) { $SourceId = Resolve-SyncoraInstallValue -Value $SourceId -Name 'SourceId' }
 
     $installRoot = Get-SyncoraInstallRoot
     $currentPath = Get-SyncoraCurrentPath

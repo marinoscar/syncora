@@ -2,13 +2,16 @@
 
 The Windows PowerShell connector reads selected events from Classic Outlook Desktop, applies the privacy policy on this machine and submits a bounded snapshot to a Syncora server (epic E02, #18). It runs on Windows PowerShell 5.1 (inbox) and PowerShell 7, with no third-party module at run time.
 
-**Status: foundation (E02.3, #21), the Outlook reader (E02.4, #22), test mode (E02.5, #23), the token (E02.6, #24) and sending (E02.7, #25).** The entry point loads and validates the configuration, logs, records its status and guards against a second run. A sync run first checks the saved personal access token with the server (see "Token"), then reads Classic Outlook over the window, applies the privacy policy, builds and validates the snapshot and sends it (see "Sending"); `-Test` prints it instead (see "Test mode"). The user guide (install, schedule, token) comes with E02.9.
+**Status: foundation (E02.3, #21), the Outlook reader (E02.4, #22), test mode (E02.5, #23), the token (E02.6, #24), sending (E02.7, #25) and install, schedule, status and uninstall (E02.8, #26).** The entry point loads and validates the configuration, logs, records its status and guards against a second run. A sync run first checks the saved personal access token with the server (see "Token"), then reads Classic Outlook over the window, applies the privacy policy, builds and validates the snapshot and sends it (see "Sending"); `-Test` prints it instead (see "Test mode"). `Install-SyncoraConnector.ps1` installs it per user and schedules it with no window (see "Install and schedule"). The user guide comes with E02.9.
 
 ## Files
 
 | Path | What |
 |---|---|
 | `Invoke-SyncoraSync.ps1` | The entry point (one run, then exit). |
+| `Install-SyncoraConnector.ps1` | Installs for the current user and registers the scheduled task (see "Install and schedule"). |
+| `Get-SyncoraStatus.ps1` | The last run, the task, the token's expiry and the last problems in the log; `-Json`, `-History`. |
+| `Uninstall-SyncoraConnector.ps1` | Removes the task and the program files; `-Purge` also the configuration, token, logs and status. |
 | `lib/Config.ps1` | Defaults, the JSON file, environment and parameter overrides, the strict validator. |
 | `lib/Log.ps1` | Content-free JSON-lines logging, rotation, retention, `status.json`. |
 | `lib/ExitCodes.ps1` | The exit-code table and typed errors. |
@@ -19,10 +22,13 @@ The Windows PowerShell connector reads selected events from Classic Outlook Desk
 | `lib/Api.ps1` | The HTTP layer (`Invoke-SyncoraHttp`), the session call (`Get-SyncoraSession`) and the snapshot request with its retries (`Send-SyncoraSnapshot`); the only file that makes a request. |
 | `lib/Token.ps1` | The personal access token: DPAPI storage, the start-up check, the prompt, `-SetToken`, `-ResetToken`. |
 | `lib/TimeZones.ps1` | Windows time zone ids to IANA names. |
+| `lib/Install.ps1` | Install, upgrade and uninstall: the version folders, the `current` junction, `config.json`, the task definition (`Get-SyncoraTaskDefinition`) and small wrappers around every Windows-only call. |
+| `lib/StatusReport.ps1` | `Get-SyncoraStatus.ps1`'s report: exit-code and Task Scheduler result meanings, the next step in words, the log's last problems. |
 | `config.example.json` | A complete configuration with the defaults. |
 | `config.schema.json` | JSON Schema (draft 2020-12) for editors; it mirrors the validator (a test keeps them equal). |
 | `VERSION` | The connector version, read at start. |
-| `tests/` | Pester 5 tests and the CI runners (development only). |
+| `tests/` | Pester 5 tests and the CI runners (development only; never installed). |
+| `tools/spike/` | The windowless-run probe kit of E02.1 (#19; development only; never installed, not in the release ZIP). |
 
 ## Running it
 
@@ -116,6 +122,54 @@ A sync run sends the snapshot with `POST <server.url>/api/sources/<sourceId>/sna
   - **6:** the server refused the snapshot and it is not retried: `TOKEN_FORBIDDEN` (403, the token lacks `calendar:write`), `SOURCE_NOT_FOUND` (404), `SNAPSHOT_TOO_LARGE` (413, the body is over 2 MiB: narrow the window or the calendars), or `SNAPSHOT_REFUSED` (400 or any other status). The log has the server's error **code** (`serverCode`, such as `INVALID_SNAPSHOT` or `BAD_REQUEST`) and how many issues it listed (`issues`), never its message or the issue text, which could echo content.
   - **3 (`TOKEN_REJECTED`):** HTTP 401 while sending: the token was revoked or expired during the run. The run never prompts here, even in a console; the saved token is kept and `status.json` says `state: token_required`. Run `-SetToken`.
 - `-WhatIf` reads Outlook and builds the snapshot but does not send it (`snapshot.skipped`).
+
+## Install and schedule
+
+From the extracted ZIP, in a normal (not administrator) PowerShell window:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Install-SyncoraConnector.ps1 -ServerUrl https://syncora.example.com -SourceId <id>
+```
+
+`<id>` is the source's id from Sources in the Syncora web app. Without `-ServerUrl` or `-SourceId` the installer asks for them. No administrator rights are needed and the execution policy is never changed (`-ExecutionPolicy Bypass` applies to that one process). What it does:
+
+1. **Copies** the package (everything but `tests/`, `tools/` and `TestResults/`) to `%LOCALAPPDATA%\Syncora\Connector\<version>\` and runs `Unblock-File` on each file.
+2. **Points `%LOCALAPPDATA%\Syncora\Connector\current`** at that folder. `current` is a directory junction (no administrator rights needed); the task always runs from it.
+3. **Creates `%APPDATA%\Syncora\config.json`** from `config.example.json` when there is none, with `server.url`, `sourceId` and `$schema` (an absolute `file:///` address of `current\config.schema.json`, so an editor validates the file wherever it is). An existing `config.json` is never changed. The installer then validates the file and warns if it has a problem.
+4. **Asks for the token** (`Invoke-SyncoraSync.ps1 -SetToken`, see "Token") when none is saved; `-SetToken` asks even then, `-SkipToken` never asks.
+5. **Runs `-Test` once** and shows its table and summary, so you see what will be sent (`-SkipTest` skips it).
+6. **Registers the task `\Syncora\Connector Sync`** (`-NoSchedule` skips it), then prints the version, the paths, the task, its next run and the status and uninstall commands.
+
+`-WhatIf` shows every change without making it. Exit codes: 0, 2 (invalid `-ServerUrl` or `-SourceId`, or none and nobody to ask, `-NonInteractive`), 1 (anything else).
+
+**The task** ([docs/decisions/connector-windowless-run.md](../../docs/decisions/connector-windowless-run.md)): it runs as you, **only when you are logged on** (a locked screen counts), not elevated; at log on + 2 minutes, then every `-IntervalMinutes` (default 60, 15 to 1440) with no end; never a second instance while one runs; stopped after 15 minutes; started as soon as possible after a missed start; also on battery. It is not hidden in Task Scheduler. The command line (default launcher):
+
+```text
+C:\Windows\System32\conhost.exe --headless "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:\Users\<you>\AppData\Local\Syncora\Connector\current\Invoke-SyncoraSync.ps1" -NonInteractive
+```
+
+started in the `current` folder. The last `-NonInteractive` is the connector's: a scheduled run never asks for a token (exit 3 and `state: token_required` instead). The task's **Last Run Result** is the connector's exit code (see "Exit codes").
+
+**The launcher** (`-Launcher`): `Conhost` (default) starts PowerShell through `conhost.exe --headless`, so no window appears. `Hidden` starts `powershell.exe -WindowStyle Hidden` directly; it **flashes a console window at each run**, and is meant only for machines where endpoint protection blocks `conhost --headless`. A signed launcher is the planned fallback (the decision record describes it).
+
+**Status:**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Syncora\Connector\current\Get-SyncoraStatus.ps1"
+```
+
+shows the installed version and the configuration file; the last run from `status.json` (time, mode, exit code and its meaning, the code, the counts and the next step in words); the last success; the token (saved or not, its expiry from the last run that checked it); the task's state, last run time, **last result** (a connector exit code 0-8 with its meaning, or a Windows or Task Scheduler code in hex, such as `0x00041301` running, `0x8004131F` an instance was already running, `0x800710E0` refused by a policy or the user was not logged on) and next run; and the last 5 warnings and errors of the log (time, level, event and code only). `-Json` prints the same as one JSON object; `-History` adds the last 20 runs.
+
+**Upgrade:** extract the new ZIP and run its `Install-SyncoraConnector.ps1` again (no `-ServerUrl` needed: `config.json` and the token are kept). The new version goes beside the old one, `current` moves to it and the task is registered again. The previous version's folder is kept, so going back is running the old package's installer again; older folders are removed. Re-installing the same version keeps its files unless `-Force`. Run the installer from the extracted package, never from the installed folder.
+
+**Uninstall:**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Syncora\Connector\current\Uninstall-SyncoraConnector.ps1"          # task and program files
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Syncora\Connector\current\Uninstall-SyncoraConnector.ps1" -Purge   # also config, token, logs, status
+```
+
+The first removes the task (and the `\Syncora\` task folder when empty) and `%LOCALAPPDATA%\Syncora\Connector`, and keeps `config.json`, `credential.xml`, the logs and `status.json`. `-Purge` also deletes those (it asks first unless `-Force`; with a custom `logging.directory` only the connector's `connector-*.jsonl` files there). `-WhatIf` shows what would go. **Synchronized events are not touched**, in Google Calendar or on the Syncora server: remove them in the web app (Sources, the source, **Remove synced events**) or with `syncora sync remove <sourceId> --yes`. After `-Purge`, also revoke the token in the web app (`/settings/tokens`).
 
 ## Configuration
 
@@ -217,3 +271,4 @@ Rules for the source:
 - **Logging:** `Write-SyncoraLog -Event 'snapshot.sent' -Level info -Data @{ received = 10; httpStatus = 201 }`. A new field is added to `$script:SyncoraFieldKinds` in `lib/Log.ps1` with a test.
 - **Status:** the token fields (`tokenExpiresAt`, `daysToExpiry`, `state`), the counts and the send fields are whitelisted; return them in the pipeline's `Status`. The entry point adds `nextStep` (`Get-SyncoraNextStep`) to a run that did not succeed, and the token's expiry also when a later step threw. `Read-SyncoraStatus` reads the file back (for `Get-SyncoraStatus.ps1`), and `Get-SyncoraExitMeaning` turns an exit code into its meaning.
 - **New files** go in `lib/` and are dot-sourced by the entry point next to the others.
+- **Install and schedule:** the task is plain data from `Get-SyncoraTaskDefinition` (`lib/Install.ps1`); `Register-SyncoraScheduledTask` turns it into the ScheduledTasks cmdlets' objects. A new launcher is one branch there and one test. Every Windows-only call (Task Scheduler, the junction, `Unblock-File`, the connector process, `Read-Host`) is a small wrapper the tests mock (`tests/Install.Tests.ps1`); on Windows the same file registers a real task under a unique `\SyncoraTest-<guid>\` folder and reads it back, and creates and switches a real junction.
