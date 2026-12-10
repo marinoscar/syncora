@@ -2,16 +2,12 @@
 # the scan window. Produced snapshots are also checked against the contract's
 # JSON Schema (packages/contract/schema/snapshot.schema.json) where a
 # validator is available: PowerShell 7.4+ (Test-Json, draft 2020-12), and
-# Node with ajv when the repository's node_modules is installed.
+# Node with ajv when the repository's node_modules is installed (the
+# helpers are in TestHelpers.ps1).
 
 BeforeAll {
     . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
     . (Join-Path $PSScriptRoot 'FakeOutlook.ps1')
-
-    $script:SchemaPath = [IO.Path]::GetFullPath([IO.Path]::Combine($ConnectorRoot, '..', '..', 'packages', 'contract', 'schema', 'snapshot.schema.json'))
-    $script:AjvPath = [IO.Path]::GetFullPath([IO.Path]::Combine($ConnectorRoot, '..', '..', 'node_modules', 'ajv'))
-    # Named indirectly: the source rule (Source.Tests.ps1) keeps the cmdlet out of 5.1 code.
-    $script:JsonValidator = Get-Command -Name ('Test-' + 'Json') -ErrorAction SilentlyContinue
 
     function New-TestSnapshot {
         param([object[]]$Events = @(), [bool]$Complete = $true)
@@ -26,22 +22,6 @@ BeforeAll {
             (New-SyncoraSnapshotEvent -Id ('b' * 64) -Start '2026-03-12' -End '2026-03-13' -AllDay $true -Availability 'out_of_office')
             (New-SyncoraSnapshotEvent -Id ('c' * 64) -Start '2026-03-13T09:00:00Z' -End '2026-03-13T09:00:00Z' -Availability 'unknown' -Private $true -Recurring $true)
         )
-    }
-
-    function Test-WithSchema {
-        # $true/$false from Test-Json (PowerShell 7.4+).
-        param([string]$Json)
-        return [bool](& $script:JsonValidator -Json $Json -Schema ([IO.File]::ReadAllText($script:SchemaPath)) -ErrorAction SilentlyContinue)
-    }
-
-    function Test-WithAjv {
-        # $true/$false from ajv (draft 2020-12) in Node.
-        param([string]$Json)
-        $file = [IO.Path]::Combine($TestDrive, ([guid]::NewGuid().ToString('N') + '.json'))
-        [IO.File]::WriteAllText($file, $Json, (New-Object System.Text.UTF8Encoding $false))
-        $script = "const Ajv=require(process.argv[1]+'/dist/2020').default;const fs=require('fs');const a=new Ajv({strict:false});const v=a.compile(JSON.parse(fs.readFileSync(process.argv[2],'utf8')));process.exit(v(JSON.parse(fs.readFileSync(process.argv[3],'utf8')))?0:3)"
-        & node -e $script $script:AjvPath $script:SchemaPath $file
-        return ($LASTEXITCODE -eq 0)
     }
 }
 
@@ -166,8 +146,6 @@ Describe 'The contract''s JSON Schema' {
         # The same document with an attendee list on the first event.
         $at = $script:ProducedJson.IndexOf('"events":[{') + '"events":[{'.Length
         $script:ExtraJson = $script:ProducedJson.Substring(0, $at) + '"attendees":["person@example.test"],' + $script:ProducedJson.Substring($at)
-        $script:HasAjv = [IO.Directory]::Exists($script:AjvPath) -and $null -ne (Get-Command -Name node -ErrorAction SilentlyContinue)
-        $script:HasValidator = $null -ne $script:JsonValidator -and $PSVersionTable.PSVersion -ge [version]'7.4'
     }
 
     It 'the produced snapshot holds four events and passes the connector''s own validator' {

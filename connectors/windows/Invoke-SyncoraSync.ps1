@@ -16,13 +16,16 @@ Every run writes JSON lines to %LOCALAPPDATA%\Syncora\logs and records itself in
 The configuration file. Default: SYNCORA_CONFIG, else %APPDATA%\Syncora\config.json.
 
 .PARAMETER Test
-Reads Outlook and prints the snapshot as it would be sent; never calls the server.
+Reads Outlook and prints the snapshot as it would be sent; never reads the
+token and never calls the server. Exit 0, or 8 when the snapshot is incomplete.
 
 .PARAMETER Format
-With -Test: Table (default) or Json.
+With -Test: Table (default; one row per event, then a summary) or Json (the
+exact snapshot body, indented, and nothing else on standard output).
 
 .PARAMETER OutFile
-With -Test: also write the output to this file.
+With -Test: also write the snapshot JSON to this file (UTF-8, no byte order
+mark), for syncora snapshot validate or push.
 
 .PARAMETER SetToken
 Asks for a personal access token and saves it for this Windows user.
@@ -37,10 +40,14 @@ Never prompts (scheduled runs).
 debug, info, warn or error; overrides logging.level.
 
 .PARAMETER Quiet
-Prints nothing to the console.
+Prints no log lines or messages on the console; the -Test table or JSON is
+still printed.
 
 .EXAMPLE
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Invoke-SyncoraSync.ps1 -Test
+
+.EXAMPLE
+.\Invoke-SyncoraSync.ps1 -Test -Format Json -OutFile "$env:TEMP\snapshot.json"
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
@@ -66,6 +73,7 @@ try {
     . ([IO.Path]::Combine($PSScriptRoot, 'lib', 'Privacy.ps1'))
     . ([IO.Path]::Combine($PSScriptRoot, 'lib', 'Snapshot.ps1'))
     . ([IO.Path]::Combine($PSScriptRoot, 'lib', 'Outlook.ps1'))
+    . ([IO.Path]::Combine($PSScriptRoot, 'lib', 'TestMode.ps1'))
 }
 catch {
     [Console]::Error.WriteLine('Syncora: the connector files are incomplete or damaged (lib folder). Reinstall the connector.')
@@ -119,13 +127,16 @@ function Invoke-SyncoraPipeline {
     <#
     .SYNOPSIS
     THE PIPELINE SEAM. sync and test read Outlook and build the snapshot
-    (E02.4, Invoke-SyncoraSnapshotBuild); later issues add the token (E02.6),
-    test-mode output (E02.5) and snapshot submission (E02.7).
+    (E02.4, Invoke-SyncoraSnapshotBuild). test prints it (E02.5,
+    Write-SyncoraTestOutput) and returns: the token (E02.6) and the API
+    (E02.7) belong to the sync branch only, after that return.
 
     .PARAMETER Context
     Mode (sync, test, set_token, reset_token), Config, RunId, ConnectorVersion,
-    Interactive, NonInteractive, Format, OutFile, Cmdlet (call
-    $Context.Cmdlet.ShouldProcess(...) before any change when it is not $null).
+    Interactive, NonInteractive, Format, OutFile (a full path), Output (a
+    List[string] the entry point prints), Quiet, Cmdlet (call
+    $Context.Cmdlet.ShouldProcess(...) before any change when it is not $null);
+    optional Now and TimeZone (tests: the clock and the zone).
 
     .OUTPUTS
     @{ ExitCode = <int>; Code = <CODE>; Status = @{ whitelisted fields } }, or
@@ -135,11 +146,34 @@ function Invoke-SyncoraPipeline {
     [OutputType([hashtable])]
     param([Parameter(Mandatory = $true)] $Context)
 
-    if ($Context.Mode -eq 'sync' -or $Context.Mode -eq 'test') {
-        return (Invoke-SyncoraSnapshotBuild -Context $Context)
+    if ($Context.Mode -eq 'test') {
+        $built = Invoke-SyncoraSnapshotBuild -Context $Context
+        Write-SyncoraTestOutput -Context $Context
+        # Test mode ends here: no token, no network (Assert-SyncoraNetworkAllowed).
+        return $built
+    }
+    if ($Context.Mode -eq 'sync') {
+        $built = Invoke-SyncoraSnapshotBuild -Context $Context
+        return (Invoke-SyncoraSnapshotSend -Context $Context -Result $built)
     }
     Write-SyncoraLog -Event 'pipeline.not_implemented' -Level 'info' -Data @{ mode = $Context.Mode }
     return @{ ExitCode = $SyncoraExit.Success; Code = 'OK'; Status = @{} }
+}
+
+function Invoke-SyncoraSnapshotSend {
+    <#
+    .SYNOPSIS
+    sync mode: sends $Context.Snapshot (E02.7, #25; today it returns -Result
+    unchanged). Never reached in test mode; it asserts that, as every network
+    call will.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param([Parameter(Mandatory = $true)] $Context, [Parameter(Mandatory = $true)] $Result)
+
+    Assert-SyncoraNetworkAllowed -Context $Context
+    # TODO(#25): read the token (#24), apply window.fromServer, send.
+    return $Result
 }
 
 function Invoke-SyncoraSnapshotBuild {
@@ -160,17 +194,28 @@ function Invoke-SyncoraSnapshotBuild {
     param([Parameter(Mandatory = $true)] $Context)
 
     $config = $Context.Config
-    # TODO(#25): with window.fromServer, the server's window replaces this one.
-    $window = Get-SyncoraScanWindow -Config $config
+    $zone = [TimeZoneInfo]::Local
+    if ($Context.Contains('TimeZone') -and $null -ne $Context.TimeZone) { $zone = $Context.TimeZone }
+    $now = [DateTime]::Now
+    $generatedAt = [DateTime]::UtcNow
+    if ($Context.Contains('Now') -and $null -ne $Context.Now) {
+        $now = [DateTime]::SpecifyKind([DateTime]$Context.Now, [DateTimeKind]::Unspecified)
+        $generatedAt = [TimeZoneInfo]::ConvertTimeToUtc($now, $zone)
+    }
+    # TODO(#25): with window.fromServer, the server's window replaces this one
+    # in sync mode; test mode always uses pastDays/futureDays (and says so).
+    $window = Get-SyncoraScanWindow -Config $config -Now $now -TimeZone $zone
     $read = Read-SyncoraOutlook -Config $config -WindowStartUtc $window.Start -WindowEndUtc $window.End
 
-    $snapshot = New-SyncoraSnapshot -Events $read.Events -WindowStart $window.Start -WindowEnd $window.End -Complete $read.Complete -ConnectorVersion $Context.ConnectorVersion
+    $snapshot = New-SyncoraSnapshot -Events $read.Events -WindowStart $window.Start -WindowEnd $window.End -Complete $read.Complete -ConnectorVersion $Context.ConnectorVersion -GeneratedAt $generatedAt
     $issues = @(Test-SyncoraSnapshot -Snapshot $snapshot)
     if ($issues.Count -gt 0) {
         Write-SyncoraLog -Event 'snapshot.invalid' -Level 'error' -Data @{ code = 'SNAPSHOT_INVALID'; issues = $issues.Count }
         throw (New-SyncoraError -Code 'SNAPSHOT_INVALID' -Exit $SyncoraExit.Unexpected -Message ("The snapshot built from Outlook does not match the contract (a connector bug); nothing was sent:`n  - " + ($issues -join "`n  - ")))
     }
     $Context.Snapshot = $snapshot
+    $Context.Read = $read
+    $Context.Window = $window
 
     $counts = @{
         events      = @($read.Events).Count
@@ -183,8 +228,6 @@ function Invoke-SyncoraSnapshotBuild {
         windowEnd   = $snapshot['window']['end']
     }
     Write-SyncoraLog -Event 'snapshot.built' -Level 'info' -Data $counts
-
-    # TODO(#25): sync mode sends the snapshot here (test-mode output is #23).
 
     $status = @{
         events      = $counts.events
@@ -228,6 +271,8 @@ function Invoke-SyncoraMain {
         [string]$LogLevel,
         [switch]$Quiet,
         $Cmdlet = $null,
+        # Test mode's output lines; the caller prints them (standard output).
+        [AllowNull()][System.Collections.Generic.List[string]]$Output = $null,
         [string]$ConnectorVersion = $script:ConnectorVersion
     )
 
@@ -250,6 +295,8 @@ function Invoke-SyncoraMain {
         if ($Test) { $mode = 'test'; $modeCount++ }
         if ($SetToken) { $mode = 'set_token'; $modeCount++ }
         if ($ResetToken) { $mode = 'reset_token'; $modeCount++ }
+        # From here on no network call may happen in test mode.
+        $script:SyncoraNetworkDenied = [bool]$Test
 
         Write-SyncoraLog -Event 'run.start' -Always -Data @{ mode = $mode }
 
@@ -268,6 +315,9 @@ function Invoke-SyncoraMain {
             $overrides['logging.level'] = $LogLevel
         }
         if (-not $Format) { $Format = 'Table' }
+        $outFilePath = $null
+        if ($OutFile) { $outFilePath = Resolve-SyncoraOutFile -Path $OutFile }
+        if ($null -eq $Output) { $Output = New-Object System.Collections.Generic.List[string] }
 
         $configPath = Resolve-SyncoraConfigPath -Path $ConfigPath
         $config = Get-SyncoraConfig -Path $configPath -Overrides $overrides -Mode $mode
@@ -297,7 +347,9 @@ function Invoke-SyncoraMain {
                 Interactive      = $interactive
                 NonInteractive   = [bool]$NonInteractive
                 Format           = $Format
-                OutFile          = $OutFile
+                OutFile          = $outFilePath
+                Output           = $Output
+                Quiet            = [bool]$Quiet
                 Cmdlet           = $Cmdlet
             }
             $result = Invoke-SyncoraPipeline -Context $context
@@ -354,11 +406,14 @@ function Invoke-SyncoraMain {
 if ($MyInvocation.InvocationName -eq '.') { return }
 
 $exitCode = $SyncoraExit.Unexpected
+$runOutput = New-Object System.Collections.Generic.List[string]
 try {
-    $exitCode = Invoke-SyncoraMain -ConfigPath $ConfigPath -Test:$Test -Format $Format -OutFile $OutFile -SetToken:$SetToken -ResetToken:$ResetToken -NonInteractive:$NonInteractive -LogLevel $LogLevel -Quiet:$Quiet -Cmdlet $PSCmdlet
+    $exitCode = Invoke-SyncoraMain -ConfigPath $ConfigPath -Test:$Test -Format $Format -OutFile $OutFile -SetToken:$SetToken -ResetToken:$ResetToken -NonInteractive:$NonInteractive -LogLevel $LogLevel -Quiet:$Quiet -Cmdlet $PSCmdlet -Output $runOutput
 }
 catch {
     # Invoke-SyncoraMain does not throw; this is a last resort.
     $exitCode = $SyncoraExit.Unexpected
 }
+# Test mode's table or JSON: standard output (pipeable; the log mirror is on standard error).
+foreach ($line in $runOutput) { Write-Output $line }
 exit $exitCode

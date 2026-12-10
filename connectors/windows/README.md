@@ -2,7 +2,7 @@
 
 The Windows PowerShell connector reads selected events from Classic Outlook Desktop, applies the privacy policy on this machine and submits a bounded snapshot to a Syncora server (epic E02, #18). It runs on Windows PowerShell 5.1 (inbox) and PowerShell 7, with no third-party module at run time.
 
-**Status: foundation (E02.3, #21) and the Outlook reader (E02.4, #22).** The entry point loads and validates the configuration, logs, records its status and guards against a second run. In sync and test modes it reads Classic Outlook over the window, applies the privacy policy and builds and validates the snapshot; it does not print it (E02.5, #23) or send it (#25) yet. The user guide (install, schedule, token) comes with E02.9.
+**Status: foundation (E02.3, #21), the Outlook reader (E02.4, #22) and test mode (E02.5, #23).** The entry point loads and validates the configuration, logs, records its status and guards against a second run. In sync and test modes it reads Classic Outlook over the window, applies the privacy policy and builds and validates the snapshot; `-Test` prints it (see "Test mode"). It does not send it yet (#25). The user guide (install, schedule, token) comes with E02.9.
 
 ## Files
 
@@ -15,6 +15,7 @@ The Windows PowerShell connector reads selected events from Classic Outlook Desk
 | `lib/Outlook.ps1` | Classic Outlook through COM: detection, calendars, reading, mapping, ids. |
 | `lib/Privacy.ps1` | The privacy policy and filters (pure functions; ports of the server's `sanitizeLocation` and `sanitizeSubject`). |
 | `lib/Snapshot.ps1` | The scan window; building, validating and serialising the snapshot. |
+| `lib/TestMode.ps1` | `-Test` output (the table and the JSON, `-OutFile`) and `Assert-SyncoraNetworkAllowed`. |
 | `lib/TimeZones.ps1` | Windows time zone ids to IANA names. |
 | `config.example.json` | A complete configuration with the defaults. |
 | `config.schema.json` | JSON Schema (draft 2020-12) for editors; it mirrors the validator (a test keeps them equal). |
@@ -27,7 +28,56 @@ The Windows PowerShell connector reads selected events from Classic Outlook Desk
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Invoke-SyncoraSync.ps1 -Test
 ```
 
-Parameters: `-ConfigPath <path>`, `-Test` (with `-Format Table|Json` and `-OutFile <path>`), `-SetToken`, `-ResetToken`, `-NonInteractive`, `-LogLevel debug|info|warn|error`, `-Quiet`, and `-WhatIf`. Only one of `-Test`, `-SetToken` and `-ResetToken` may be given; `-Format` and `-OutFile` need `-Test`.
+Parameters: `-ConfigPath <path>`, `-Test` (with `-Format Table|Json` and `-OutFile <path>`; see "Test mode"), `-SetToken`, `-ResetToken`, `-NonInteractive`, `-LogLevel debug|info|warn|error`, `-Quiet`, and `-WhatIf`. Only one of `-Test`, `-SetToken` and `-ResetToken` may be given; `-Format` and `-OutFile` need `-Test`.
+
+## Test mode
+
+`-Test` runs everything a real run does on this machine (Outlook, the filters, the privacy policy, building and validating the snapshot) and prints the result instead of sending it, so you can see exactly what would leave the machine before you schedule the connector.
+
+```powershell
+.\Invoke-SyncoraSync.ps1 -Test
+.\Invoke-SyncoraSync.ps1 -Test -Format Json
+.\Invoke-SyncoraSync.ps1 -Test -Format Json -OutFile "$env:TEMP\snapshot.json"
+```
+
+- **`-Format Table`** (the default): one row per event, with start and end in local time (an all-day event shows its dates, the end date exclusive), the title and the location as they will be sent, availability, private and recurring. `(withheld)` means the privacy policy keeps the subject on this machine and the server shows the source's generic title (Busy by default); `(none)` means the event has no subject; `-` means no location is sent. Long text is cut with `...` so the table fits a 120-column console. A summary follows: the window (local and UTC), the events to send, filtered out, duplicates and invalid, the events per calendar (by index and configured name), the events per availability, the complete flag (with the reason when it is not complete) and warnings.
+- **`-Format Json`**: the exact snapshot body, indented. Standard output holds the JSON and nothing else (the console log lines are on standard error), so it can be piped or redirected.
+- **`-OutFile <path>`**: also writes the JSON (indented, UTF-8 without a byte order mark) to the file; the folder must exist. With `-Format Table` the table is still printed and a last line says where the file is; with `-Format Json` that note goes to standard error. The file is what `syncora snapshot validate <file>` and `syncora snapshot push --source <id> <file>` read, from any machine. Prefer `-OutFile` to `> file` on Windows PowerShell 5.1, which redirects as UTF-16.
+- **No token and no network.** Test mode never reads the token and never calls the server: it needs no `credential.xml`, no `sourceId` and no `server.url`. The pipeline returns before the sending step, and `Assert-SyncoraNetworkAllowed`, which every request calls first, throws in test mode.
+- **Window:** `window.pastDays` and `window.futureDays`. `window.fromServer` is ignored in test mode, and the output says so.
+- **Exit codes:** 0 when the snapshot is built and valid; 8 when it is incomplete (it is still printed, with the reason); 2 and 4 as in a real run (configuration, Outlook).
+- **`-Quiet`** silences the console log lines and the `-OutFile` note on standard error; the table or JSON you asked for is still printed.
+- **Logs:** `test.output` with `mode: "test"`, the format and counts only. The console and `-OutFile` are the only places test mode shows event content, because you asked for it.
+
+A sample of the table (invented events, from `tests/fixtures/test-mode-table.txt`):
+
+```text
+Start             End               Title                       Location          Availability       Private  Recurring
+----------------  ----------------  --------------------------  ----------------  -----------------  -------  ---------
+2026-03-10 09:30  2026-03-10 10:30  Team planning               Room 5            busy               no       yes
+2026-03-10 13:00  2026-03-10 15:00  Quarterly budget review...  Building B fl...  tentative          no       no
+2026-03-11 08:00  2026-03-11 09:00  (withheld)                  -                 busy               yes      no
+2026-03-12        2026-03-14        Conference                  -                 out_of_office      no       no
+2026-03-13 14:00  2026-03-13 16:00  Focus time                  Home office       working_elsewhere  no       no
+2026-03-16 11:00  2026-03-16 11:30  (none)                      -                 free               no       no
+
+Title and location are shown as they will be sent.
+Times are local (Syncora Test Zone). All-day events show their dates; the end date is exclusive.
+(withheld): the subject stays on this machine; the server shows the source's generic title (Busy by default).
+(none): the event has no subject to send; the server shows the source's generic title.
+-: no location is sent. The server applies its own field policy again before storing.
+
+Summary
+Window        2026-03-02 00:00 to 2026-04-08 00:00 local (window.pastDays 7, window.futureDays 30)
+              2026-03-02T05:00:00Z to 2026-04-08T05:00:00Z UTC, as sent
+Events        6 to send, 1 filtered out, 1 duplicate(s) sent once
+Calendars     #0 "default": 5 event(s)
+              #1 "Org Alpha shared": 1 event(s)
+Availability  free 1, busy 2, tentative 1, out_of_office 1, working_elsewhere 1
+Complete      yes
+Warnings      - window.fromServer is ignored in test mode; the window comes from window.pastDays and window.futureDays.
+              - A real run uses the window the server asks for, when it gives one.
+```
 
 ## Configuration
 
@@ -110,7 +160,7 @@ pwsh -NoProfile -File ./tests/Invoke-Tests.ps1                                  
 pwsh -NoProfile -File ./tests/Invoke-Analyzer.ps1                                   # PSScriptAnalyzer
 ```
 
-`Invoke-Tests.ps1` writes NUnit XML to `TestResults/` and exits 1 when a test fails. `Invoke-Analyzer.ps1` uses the default rules (`PSScriptAnalyzerSettings.psd1`; the tests use `tests/PSScriptAnalyzerSettings.psd1`) and exits 1 on any Error. CI runs both on `windows-latest`, under 5.1 and 7 (job "Windows connector (PowerShell 5.1 and 7)" in `.github/workflows/ci.yml`). Most tests also run on PowerShell 7 for Linux or macOS; tests of Windows-only parts are skipped there with `-Skip:(-not $IsWindowsLike)` (from `tests/TestHelpers.ps1`). The Outlook tests use a fake COM object model (`tests/FakeOutlook.ps1`) whose appointments record any read of a property the connector must never touch. Produced snapshots are checked against `packages/contract/schema/snapshot.schema.json` with `Test-Json` on PowerShell 7.4+ and with ajv when the repository's `node_modules` is installed (otherwise those tests are skipped). `tests/fixtures/policy-cases.json` holds inputs and the server's own `sanitizeLocation`/`sanitizeSubject` results; the PowerShell ports must give the same.
+`Invoke-Tests.ps1` writes NUnit XML to `TestResults/` and exits 1 when a test fails. `Invoke-Analyzer.ps1` uses the default rules (`PSScriptAnalyzerSettings.psd1`; the tests use `tests/PSScriptAnalyzerSettings.psd1`) and exits 1 on any Error. CI runs both on `windows-latest`, under 5.1 and 7 (job "Windows connector (PowerShell 5.1 and 7)" in `.github/workflows/ci.yml`). Most tests also run on PowerShell 7 for Linux or macOS; tests of Windows-only parts are skipped there with `-Skip:(-not $IsWindowsLike)` (from `tests/TestHelpers.ps1`). The Outlook tests use a fake COM object model (`tests/FakeOutlook.ps1`) whose appointments record any read of a property the connector must never touch. Produced snapshots are checked against `packages/contract/schema/snapshot.schema.json` with `Test-Json` on PowerShell 7.4+ and with ajv when the repository's `node_modules` is installed (otherwise those tests are skipped). `tests/fixtures/policy-cases.json` holds inputs and the server's own `sanitizeLocation`/`sanitizeSubject` results; the PowerShell ports must give the same. Test mode's table and JSON are compared with golden files (`tests/fixtures/test-mode-table.txt`, `test-mode-snapshot.json`) built from the fake Outlook with a fixed clock and time zone; after a deliberate change, set `$env:SYNCORA_UPDATE_FIXTURES = '1'`, run the tests and review the diff.
 
 Rules for the source:
 
@@ -122,7 +172,8 @@ Rules for the source:
 ### Where later issues plug in
 
 - **The pipeline:** `Invoke-SyncoraPipeline -Context` in `Invoke-SyncoraSync.ps1` is the seam. The context holds `Mode` (`sync`, `test`, `set_token`, `reset_token`), `Config` (the validated ordered hashtable), `RunId`, `ConnectorVersion`, `Interactive`, `NonInteractive`, `Format`, `OutFile` and `Cmdlet` (call `$Context.Cmdlet.ShouldProcess(...)` before a change when it is not `$null`). It returns `@{ ExitCode = ...; Code = '...'; Status = @{ ...whitelisted fields... } }` or throws `New-SyncoraError`. The entry point logs `run.end` and writes `status.json` with the `Status` fields.
-- **The snapshot:** in sync and test modes the pipeline leaves the validated snapshot on `$Context.Snapshot` (an ordered hashtable; `ConvertTo-SyncoraSnapshotJson -Snapshot ... [-Pretty]` serialises it). Test-mode output (#23) and sending (#25) start from there.
+- **The snapshot:** in sync and test modes the pipeline leaves the validated snapshot on `$Context.Snapshot` (an ordered hashtable; `ConvertTo-SyncoraSnapshotJson -Snapshot ... [-Pretty]` serialises it), and the reader's counts on `$Context.Read`. Test mode prints it (`Write-SyncoraTestOutput`) and returns; sync mode goes on to `Invoke-SyncoraSnapshotSend` (a stub until #25).
+- **Token and network (#24, #25):** read the token and call the API only from the sync branch, and call `Assert-SyncoraNetworkAllowed -Context $Context` before every request and before the token is read: it throws `NETWORK_IN_TEST_MODE` in test mode. `lib/Api.ps1` is the one file allowed to name a web cmdlet or an HTTP type (`tests/TestMode.Tests.ps1` checks it).
 - **Errors:** `throw (New-SyncoraError -Code 'SERVER_UNREACHABLE' -Exit $SyncoraExit.ServerUnreachable -Message '...')`. Any other exception ends the run with exit 1.
 - **Logging:** `Write-SyncoraLog -Event 'snapshot.sent' -Level info -Data @{ received = 10; httpStatus = 201 }`. A new field is added to `$script:SyncoraFieldKinds` in `lib/Log.ps1` with a test.
 - **Status:** the token fields (`tokenExpiresAt`, `daysToExpiry`) and counts are already whitelisted; return them in the pipeline's `Status`. `Read-SyncoraStatus` reads the file back (for `Get-SyncoraStatus.ps1`), and `Get-SyncoraExitMeaning` turns an exit code into its meaning.

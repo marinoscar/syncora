@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "window": {
+    "start": "2026-03-02T05:00:00Z",
+    "end": "2026-04-08T05:00:00Z"
+  },
+  "complete": true,
+  "generatedAt": "2026-03-09T17:00:00Z",
+  "client": {
+    "name": "SyncoraConnector",
+    "version": "0.5.0"
+  },
+  "events": [
+    {
+      "id": "e9bf89542aff47ac28054702fd7dda07dafa1ce15054e57251947fddd0473d7c",
+      "start": "2026-03-10T14:30:00Z",
+      "end": "2026-03-10T15:30:00Z",
+      "allDay": false,
+      "timeZone": "America/New_York",
+      "subject": "Team planning",
+      "location": "Room 5",
+      "availability": "busy",
+      "private": false,
+      "recurring": true
+    },
+    {
+      "id": "dc9d0a1ffefe393a166a153223f298d2b9e0082c78f74d9e5c3227afc7e11bc7",
+      "start": "2026-03-10T18:00:00Z",
+      "end": "2026-03-10T20:00:00Z",
+      "allDay": false,
+      "timeZone": "America/New_York",
+      "subject": "Quarterly budget review with the regional finance group and Product X leads",
+      "location": "Building B floor 2 the large meeting room near the elevators",
+      "availability": "tentative",
+      "private": false,
+      "recurring": false
+    },
+    {
+      "id": "2ada62cc4f8df41bee063d0c39aa7aa56a81a4ae37f285b173d388c7b67979fd",
+      "start": "2026-03-11T13:00:00Z",
+      "end": "2026-03-11T14:00:00Z",
+      "allDay": false,
+      "timeZone": "America/New_York",
+      "availability": "busy",
+      "private": true,
+      "recurring": false
+    },
+    {
+      "id": "c5fdcb21f1690bf916b8fab42443db83cee1ced2f4065faeabb4439d19f1807e",
+      "start": "2026-03-12",
+      "end": "2026-03-14",
+      "allDay": true,
+      "timeZone": "America/New_York",
+      "subject": "Conference",
+      "availability": "out_of_office",
+      "private": false,
+      "recurring": false
+    },
+    {
+      "id": "c68e1e2f22d29176b1d3202a662060cc3120e15cde5ed3661e134f146bc29862",
+      "start": "2026-03-13T19:00:00Z",
+      "end": "2026-03-13T21:00:00Z",
+      "allDay": false,
+      "timeZone": "America/New_York",
+      "subject": "Focus time",
+      "location": "Home office",
+      "availability": "working_elsewhere",
+      "private": false,
+      "recurring": false
+    },
+    {
+      "id": "9937c7beb9db2aabada7f858742656b653dea8194accde06d0b0f1eef7ebb2f9",
+      "start": "2026-03-16T16:00:00Z",
+      "end": "2026-03-16T16:30:00Z",
+      "allDay": false,
+      "timeZone": "America/New_York",
+      "availability": "free",
+      "private": false,
+      "recurring": false
+    }
+  ]
+}
