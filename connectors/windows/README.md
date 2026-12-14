@@ -76,7 +76,14 @@ The server then reconciles the snapshot with what it holds and pushes the change
 
 About five minutes. Everything happens in a normal (not administrator) **PowerShell** window, as the Windows user whose Outlook you want to sync.
 
-**1. Create a token and find your source id.** In the Syncora web app, open **Sources**, choose (or add) your Outlook source and look at its **Connector setup** card: the **Windows** tab shows the download link and the exact install command with your server and source id filled in. Then create a personal access token at `https://syncora.example.com/settings/tokens` and keep it at hand.
+> [!IMPORTANT]
+> **Before you start, in the Syncora web app** (once per server; the deploy runbook's [first sign-in and setup](../../docs/runbooks/deploy.md#4-first-sign-in-and-setup) has the details):
+>
+> 1. **Sources > Add**: an Outlook source, for example "Work Outlook". Its policy decides what the server stores (busy-only by default).
+> 2. **Settings > Google Calendar > Connect**: without it the connector's snapshots are stored and reconciled, but nothing reaches Google. Syncora creates its own "Syncora - <source>" calendar on the first push and never touches your other events.
+> 3. **Settings > Personal access tokens**: create a token for this PC (it is shown once).
+
+**1. Find your source id and the install command.** In the Syncora web app, open **Sources**, choose your Outlook source and look at its **Connector setup** card: the **Windows** tab shows the download link and the exact install command with your server and source id filled in. Keep the token you created at hand (`https://syncora.example.com/settings/tokens`).
 
 **2. Download** `syncora-connector-windows-<version>.zip` and its `.sha256` file from the [latest release](https://github.com/marinoscar/syncora/releases/latest) (the Windows tab links there) into your Downloads folder.
 
@@ -153,6 +160,24 @@ Other ways to run the installer:
 | Install unattended (no prompt at all) | `-NonInteractive -SkipToken` with `-ServerUrl` and `-SourceId` |
 
 Without `-ServerUrl` or `-SourceId` the installer asks for them (3 attempts). The installer exits 0 on success, 2 for an invalid or missing `-ServerUrl`/`-SourceId`, 1 for anything else.
+
+<details>
+<summary><b>Install from the repository instead of a release</b> (to try an unreleased change)</summary>
+
+The release ZIP is the supported way. To run the code on `main` instead, take the `connectors/windows` folder of the repository; the installer copies only what a release contains (never `tests/`, `tools/` or `build/`):
+
+```powershell
+cd $env:USERPROFILE\Downloads
+Invoke-WebRequest https://github.com/marinoscar/syncora/archive/refs/heads/main.zip -OutFile syncora-main.zip
+Expand-Archive .\syncora-main.zip -DestinationPath .\syncora-main -Force
+cd .\syncora-main\syncora-main\connectors\windows
+Get-ChildItem -Recurse -Filter *.ps1 | Unblock-File
+powershell -ExecutionPolicy Bypass -File .\Install-SyncoraConnector.ps1 -ServerUrl https://syncora.example.com -SourceId <source id>
+```
+
+There is no checksum to verify for a branch download; prefer a release on any PC you rely on.
+
+</details>
 
 ## Test mode
 

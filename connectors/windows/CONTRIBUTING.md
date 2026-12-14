@@ -76,9 +76,12 @@ pwsh -NoProfile -File ./build/New-ConnectorPackage.ps1                          
 ## Releasing
 
 1. In a pull request, set `VERSION` (Semantic Versioning) and describe the change in the root `CHANGELOG.md`.
-2. After the merge, tag the merge commit and push the tag:
-   ```bash
-   git tag connector-v0.1.0 && git push origin connector-v0.1.0
-   ```
-3. `.github/workflows/connector-release.yml` checks the tag equals `VERSION`, runs the Pester suite, builds `syncora-connector-windows-<version>.zip` and `<zip>.sha256` with `build/New-ConnectorPackage.ps1` and creates the GitHub release with both files (a version with a `-` suffix is a pre-release). Run the workflow by hand (Actions, "Connector release", Run workflow) for a dry run: the files become a workflow artifact and no release is made.
-4. **Signing (optional):** add the repository secrets `CONNECTOR_SIGNING_CERT` (a code-signing certificate with its private key, as a base64 PFX: `[Convert]::ToBase64String([IO.File]::ReadAllBytes('cert.pfx'))`) and `CONNECTOR_SIGNING_PASSWORD`. Every `.ps1` in the ZIP is then Authenticode-signed with a SHA-256 signature and timestamped (`http://timestamp.digicert.com`); without them the scripts ship unsigned and the release notes say so.
+2. After the merge, publish it, either way:
+   - **From GitHub (no git needed):** Actions > **Connector release** > **Run workflow**, branch `main`, tick **publish**. The workflow creates the tag `connector-v<VERSION>` at the commit it tested and built. It refuses to publish from another branch or over an existing release.
+   - **With git:** tag the merge commit and push the tag:
+     ```bash
+     git tag connector-v0.1.0 && git push origin connector-v0.1.0
+     ```
+3. `.github/workflows/connector-release.yml` checks the version (a pushed tag must equal `VERSION`), runs the Pester suite, builds `syncora-connector-windows-<version>.zip` and `<zip>.sha256` with `build/New-ConnectorPackage.ps1` and creates the GitHub release with both files (a version with a `-` suffix is a pre-release). Run it by hand with **publish** unticked for a dry run: the files become a workflow artifact and no tag or release is made.
+4. Check the release page: the ZIP and its `.sha256` are attached, and the web app's Windows tab ("Download") now reaches it.
+5. **Signing (optional):** add the repository secrets `CONNECTOR_SIGNING_CERT` (a code-signing certificate with its private key, as a base64 PFX: `[Convert]::ToBase64String([IO.File]::ReadAllBytes('cert.pfx'))`) and `CONNECTOR_SIGNING_PASSWORD`. Every `.ps1` in the ZIP is then Authenticode-signed with a SHA-256 signature and timestamped (`http://timestamp.digicert.com`); without them the scripts ship unsigned and the release notes say so.
