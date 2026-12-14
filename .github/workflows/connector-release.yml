@@ -3,22 +3,34 @@
 # A tag connector-v<version> (equal to connectors/windows/VERSION) runs the
 # Pester suite, builds syncora-connector-windows-<version>.zip and its .sha256
 # file with connectors/windows/build/New-ConnectorPackage.ps1, and attaches both
-# to a GitHub release for the tag. Run it by hand (workflow_dispatch) for a dry
-# run: the same steps, the files as a workflow artifact, no release.
+# to a GitHub release for the tag.
+#
+# Run it by hand from the Actions tab ("Connector release" > "Run workflow"):
+#   - publish unticked: a dry run, the same steps, the files as a workflow
+#     artifact, no tag and no release;
+#   - publish ticked (main only): the same steps, then the tag
+#     connector-v<VERSION> is created at the commit that was built, with the
+#     release. This is the way to release without pushing a tag yourself.
 #
 # Optional Authenticode signing: when the repository secrets
 # CONNECTOR_SIGNING_CERT (a base64 PFX with a code-signing certificate) and
 # CONNECTOR_SIGNING_PASSWORD exist, every .ps1 in the ZIP is signed and
 # timestamped. Without them the scripts ship unsigned.
 #
-# Release:  echo 0.1.0 > connectors/windows/VERSION (in a PR), merge, then
-#           git tag connector-v0.1.0 && git push origin connector-v0.1.0
+# Release:  set connectors/windows/VERSION (in a PR) and merge, then either
+#           run this workflow on main with "publish" ticked, or
+#           git tag connector-v<VERSION> && git push origin connector-v<VERSION>
 name: Connector release
 
 on:
   push:
     tags: ['connector-v*']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish: tag connector-v<VERSION> at this commit and create the GitHub release (main only). Unticked: a dry run.'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -106,15 +118,34 @@ jobs:
           if-no-files-found: error
 
       - name: Create the GitHub release
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
           SIGNED: ${{ steps.package.outputs.signed }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $tag = $env:GITHUB_REF_NAME
           $repo = $env:GITHUB_REPOSITORY
+          $tagFlags = @('--verify-tag')
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $tag = $env:GITHUB_REF_NAME
+          }
+          else {
+            # Published from the Actions tab: only from main, and never over an existing release.
+            if ($env:GITHUB_REF -ne 'refs/heads/main') {
+              Write-Output "::error::Publish only from main (this run is on $env:GITHUB_REF). Untick publish for a dry run."
+              exit 1
+            }
+            $tag = "connector-v$env:VERSION"
+            gh release view $tag --repo $repo *> $null
+            if ($LASTEXITCODE -eq 0) {
+              Write-Output "::error::The release $tag already exists. Raise connectors/windows/VERSION in a PR first."
+              exit 1
+            }
+            $global:LASTEXITCODE = 0
+            # gh creates the tag at the commit that was tested and built.
+            $tagFlags = @('--target', $env:GITHUB_SHA)
+          }
           $zipName = "syncora-connector-windows-$env:VERSION.zip"
           $signedText = 'The scripts are not Authenticode-signed; install with `-ExecutionPolicy Bypass` as the README shows.'
           if ($env:SIGNED -eq 'True') { $signedText = 'Every script is Authenticode-signed and timestamped.' }
@@ -131,5 +162,5 @@ jobs:
           ) -join "`n"
           $flags = @('--latest')
           if ($env:VERSION.Contains('-')) { $flags = @('--prerelease', '--latest=false') }
-          gh release create $tag '${{ steps.package.outputs.zip }}' '${{ steps.package.outputs.sha }}' --repo $repo --title "Windows connector $env:VERSION" --notes $notes --verify-tag @flags
+          gh release create $tag '${{ steps.package.outputs.zip }}' '${{ steps.package.outputs.sha }}' --repo $repo --title "Windows connector $env:VERSION" --notes $notes @tagFlags @flags
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
